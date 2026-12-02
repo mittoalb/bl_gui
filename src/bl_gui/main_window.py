@@ -126,6 +126,9 @@ from .headless.calib import _polyfit_interp  # noqa: E402
 _SHAKER_SYNC_DEFAULT = {"enabled": True, "cycles": 1}
 # Ceiling for the auto-computed shaker frequency (manual entry is uncapped).
 _SHAKER_AUTO_MAX_HZ = 10.0
+# The camera's actual exposure. Auto follows it whoever changes it (this GUI,
+# TomoScan's flat-field exposure, pystream, XANES …), not only typed values.
+_CAM_EXPOSURE_RBV = "32idbSP1:cam1:AcquireTime_RBV"
 
 
 def _shaker_auto_freq(exposure, cycles, max_hz=_SHAKER_AUTO_MAX_HZ):
@@ -1446,14 +1449,17 @@ class Win(QtWidgets.QMainWindow):
             ('sp',  "B: Freq Mult:",   "shaker_B_fmult", "32idbShaker:shaker:B:freqMult.VAL",   {}),
         ]
         self._register_pv_fields(p, shaker_fields, skl)
-        # Auto-follow: Enter in the camera exposure field sets frequency =
-        # cycles / exposure. Frequency stays editable; untick Auto to stop.
+        # Auto-follow: any change of the camera exposure (AcquireTime_RBV)
+        # sets frequency = cycles / exposure. Frequency stays editable;
+        # untick Auto to stop.
         sync_w = QtWidgets.QWidget(p)
         sync_l = QtWidgets.QHBoxLayout(sync_w); sync_l.setContentsMargins(0, 0, 0, 0); sync_l.setSpacing(6)
         auto_chk = QtWidgets.QCheckBox("Auto")
         auto_chk.setToolTip("Set Frequency = cycles / exposure whenever the camera "
-                            f"exposure is changed in this GUI (capped at "
-                            f"{_SHAKER_AUTO_MAX_HZ:g} Hz; typed values are not capped).")
+                            "exposure changes — from this GUI, TomoScan (e.g. a "
+                            "different flat-field exposure), pystream or XANES "
+                            f"(capped at {_SHAKER_AUTO_MAX_HZ:g} Hz; typed "
+                            "frequencies are not capped). Untick to stop.")
         auto_chk.setStyleSheet("color:#e0e0e0;")
         cycles = QtWidgets.QSpinBox()
         cycles.setRange(1, 1000)
@@ -3504,6 +3510,7 @@ class Win(QtWidgets.QMainWindow):
         self._pve = PVEngine(self); self._pve.updated.connect(self._on_pv)
         pvs = set()
         for m in self.mcs: pvs.update(m.get_pvs())
+        pvs.add(_CAM_EXPOSURE_RBV)         # shaker Auto follows the real exposure
         # All non-motor readbacks/setpoints/LEDs/combos come from PVFields now
         for slot in self._pv_fields.values():
             for f in slot.values():
@@ -3626,6 +3633,9 @@ class Win(QtWidgets.QMainWindow):
 
     @QtCore.pyqtSlot(str, str)
     def _on_pv(self, pv_name, value):
+        if pv_name == _CAM_EXPOSURE_RBV:
+            self._cam_exposure_last = value
+            self._shaker_follow_exposure(value)
         # Motors — update all copies
         for m in self.mcs:
             if pv_name.startswith(m.pv + "."):
@@ -4270,14 +4280,23 @@ class Win(QtWidgets.QMainWindow):
             self._shaker_sync["enabled"] = bool(enabled)
         if cycles is not None:
             self._shaker_sync["cycles"] = int(cycles)
+        # Ticking Auto / new cycles: apply now with the current exposure.
+        self._shaker_last_put = None
+        if self._shaker_sync["enabled"] and getattr(self, "_cam_exposure_last", None):
+            self._shaker_follow_exposure(self._cam_exposure_last, "Auto on")
         for chk, spin in self._live_shaker_sync_widgets():
             for w, v, setter in ((chk, self._shaker_sync["enabled"], chk.setChecked),
                                  (spin, self._shaker_sync["cycles"], spin.setValue)):
                 w.blockSignals(True); setter(v); w.blockSignals(False)
 
     def _on_exposure_committed(self, text):
-        """Exposure was typed into the camera panel: set the shaker
-        frequency to cycles / exposure (if Auto is on)."""
+        """Exposure was typed into the camera panel."""
+        self._shaker_follow_exposure(text, "typed")
+
+    def _shaker_follow_exposure(self, text, source="camera"):
+        """Set the shaker frequency to cycles / exposure (if Auto is on).
+        Called for typed exposures and for every change of the camera's
+        AcquireTime_RBV; an unchanged frequency is not written again."""
         if not self._shaker_sync.get("enabled"):
             return
         try:
@@ -4293,10 +4312,13 @@ class Win(QtWidgets.QMainWindow):
         cycles = self._shaker_sync.get("cycles", 1)
         hz, used = _shaker_auto_freq(exposure, cycles)
         freq = f"{hz:.6g}"
+        if (freq_pv, freq) == getattr(self, "_shaker_last_put", None):
+            return
+        self._shaker_last_put = (freq_pv, freq)
         note = "" if used == cycles else (
             f" (capped at {_SHAKER_AUTO_MAX_HZ:g} Hz: "
             + (f"{used} cycle(s))" if used else "under 1 cycle per exposure)"))
-        print(f"[SHAKER] exposure {exposure:g} s x {cycles} cycle(s) -> "
+        print(f"[SHAKER] {source} exposure {exposure:g} s x {cycles} cycle(s) -> "
               f"caput {freq_pv} {freq} Hz{note}")
         caput_bg(freq_pv, freq)
 
