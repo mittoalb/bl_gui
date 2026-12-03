@@ -3141,6 +3141,14 @@ class Win(QtWidgets.QMainWindow):
                 # here. Saved [x,y,w,h] gets applied by the later
                 # geometry loop, so we don't worry about placement.
                 preset_entry = _wreg.preset_for_base(base)
+                # A user copy ("Base#N") with its own motor list is NOT the
+                # preset panel: rebuilding it through the preset made a
+                # plain default panel, dropped the copy's motors, and the
+                # next save removed the copy from the layout. Rebuild it
+                # below as a copy with its saved motors instead.
+                if preset_entry is not None and "#" in k.split("::")[0] \
+                        and mcs_saved.get(k):
+                    preset_entry = None
                 if preset_entry is not None:
                     print(f"[LOAD] preset (name-match): rebuilding "
                           f"{k!r} via preset for {base!r}")
