@@ -261,6 +261,7 @@ class Win(QtWidgets.QMainWindow):
         # Panels whose motor list must be saved even when empty (a card
         # was moved out / deleted), so presets don't rebuild defaults.
         self._mc_touched: set = set()
+        self._pixel_inputs: dict = {}     # live inputs of the auto pixel size
         self._edit_guard = EditModeGuard(self)
         # Shaker frequency follows the GUI exposure: freq = cycles / exposure.
         self._shaker_sync = dict(_SHAKER_SYNC_DEFAULT)
@@ -2009,10 +2010,10 @@ class Win(QtWidgets.QMainWindow):
             f = slot.get(fid)
             if f is None:
                 continue
-            if isinstance(saved, str) and hasattr(f, "pv"):
-                f.pv = saved.strip()
-            elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
-                f.set_pvs_dict(saved)
+            try:
+                self._apply_saved_pv(f, saved)
+            except Exception as ex:  # noqa: BLE001
+                print(f"[RESTORE] PV field {fid}: {ex}")
         for cfg in snapshot.get("custom_rows") or []:
             try:
                 self._add_custom_pv_row(p, cfg, record=True)
@@ -2038,6 +2039,20 @@ class Win(QtWidgets.QMainWindow):
             pve.monitor_async(pvs)
         p.set_edit(self._edit_mode)
         return new_key
+
+    @staticmethod
+    def _apply_saved_pv(f, saved):
+        """Apply one saved "_pv_fields" entry to its widget. A plain string
+        on a ValveField / ToggleField (whose .pv is a read-only alias of
+        status_pv) sets the status PV; it used to raise and abort the rest
+        of the layout load (e.g. bl2bm's Use Calibration / shaker run)."""
+        if isinstance(saved, str):
+            if hasattr(f, "status_pv"):
+                f.status_pv = saved.strip()
+            elif hasattr(f, "pv"):
+                f.pv = saved.strip()
+        elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
+            f.set_pvs_dict(saved)
 
     def _remove_panel(self, panel_key, record=True):
         """Remove a panel and clean up references."""
@@ -3655,10 +3670,10 @@ class Win(QtWidgets.QMainWindow):
                     f = slot.get(fid)
                     if f is None:
                         continue
-                    if isinstance(saved, str) and hasattr(f, "pv"):
-                        f.pv = saved.strip()
-                    elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
-                        f.set_pvs_dict(saved)
+                    try:
+                        self._apply_saved_pv(f, saved)
+                    except Exception as ex:  # noqa: BLE001
+                        print(f"[LOAD] PV field {panel_key}/{fid}: {ex}")
             # User-drawn tables — last, once every row / button / custom
             # row of the panel exists.
             for panel_key, spec in (data.get("_tables") or {}).items():
@@ -3714,6 +3729,10 @@ class Win(QtWidgets.QMainWindow):
         # dead 32-ID PV.
         if any(s.get("shaker_freq") is not None for s in self._pv_fields.values()):
             pvs.add(_CAM_EXPOSURE_RBV)
+        # Auto pixel size: only when the layout shows the pixel-size PV.
+        if self._pixel_size_auto_enabled():
+            from .beamlines.bl32id import pixel_size as _ps
+            pvs.update((_ps.ENERGY_PV, _ps.BINNING_PV, _ps.DISTANCE_PV))
         # All non-motor readbacks/setpoints/LEDs/combos come from PVFields now
         for slot in self._pv_fields.values():
             for f in slot.values():
@@ -3841,6 +3860,9 @@ class Win(QtWidgets.QMainWindow):
         if pv_name == _CAM_EXPOSURE_RBV:
             self._cam_exposure_last = value
             self._shaker_follow_exposure(value)
+        if pv_name in self._PIXEL_INPUTS:
+            self._pixel_inputs[pv_name] = value
+            self._schedule_pixel_size()
         # Motors — update all copies
         for m in self.mcs:
             if pv_name.startswith(m.pv + "."):
@@ -3858,6 +3880,48 @@ class Win(QtWidgets.QMainWindow):
                    getattr(f, "status_pv", None) == pv_name:
                     f.update_value(value)
 
+    # ── automatic image pixel size (32-ID TXM) ────────────────────────
+    # Recomputed from mono energy, camera binning and Det Z with the TXM
+    # optics-calculator formula (beamlines/bl32id/pixel_size.py) and
+    # written to 32id:TXMOptics:ImagePixelSize [nm], the PV shown in the
+    # Camera panel and recorded in the HDF attributes.
+    _PIXEL_INPUTS = frozenset(("32ida:BraggERdbkAO", "32idbSP1:cam1:BinX_RBV",
+                               "32idbSoft:m1.RBV"))
+
+    def _pixel_size_auto_enabled(self):
+        from .beamlines.bl32id import pixel_size as _ps
+        return any(getattr(f, "pv", None) == _ps.PIXEL_SIZE_PV
+                   for slot in self._pv_fields.values() for f in slot.values())
+
+    def _schedule_pixel_size(self):
+        # Coalesce: Det Z RBV streams while the detector moves.
+        t = getattr(self, "_pixel_timer", None)
+        if t is None:
+            t = QtCore.QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(500)
+            t.timeout.connect(self._update_pixel_size)
+            self._pixel_timer = t
+        if not t.isActive():
+            t.start()
+
+    def _update_pixel_size(self):
+        from .beamlines.bl32id import pixel_size as _ps
+        if not self._pixel_size_auto_enabled():
+            return
+        vals = self._pixel_inputs
+        px = _ps.effective_pixel_nm(vals.get(_ps.ENERGY_PV), vals.get(_ps.BINNING_PV),
+                                    vals.get(_ps.DISTANCE_PV))
+        if px is None:
+            return
+        txt = f"{px:.2f}"
+        if txt == getattr(self, "_pixel_last_written", None):
+            return
+        self._pixel_last_written = txt
+        print(f"[PIXEL] E={vals.get(_ps.ENERGY_PV)} keV bin={vals.get(_ps.BINNING_PV)} "
+              f"DetZ={vals.get(_ps.DISTANCE_PV)} mm -> {_ps.PIXEL_SIZE_PV} = {txt} nm")
+        caput_bg(_ps.PIXEL_SIZE_PV, txt)
+
     def closeEvent(self, event):
         # If we are closing from inside edit mode, save — otherwise every
         # edit done in-session would silently vanish on window-close.
@@ -3872,7 +3936,7 @@ class Win(QtWidgets.QMainWindow):
             try: self._save_layout()
             except Exception as e: print(f"[SAVE] close-event save failed: {e}")
         for t in ("_qgmax_timer", "_snap_timer", "_energy_wait_timer",
-                  "_edit_autosave_timer"):
+                  "_edit_autosave_timer", "_pixel_timer"):
             timer = getattr(self, t, None)
             try:
                 if timer is not None:
