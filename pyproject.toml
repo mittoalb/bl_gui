@@ -13,6 +13,7 @@ license = { text = "MIT" }
 dependencies = [
     "PyQt5>=5.15",
     "pvapy",
+    "numpy",
 ]
 
 [project.scripts]

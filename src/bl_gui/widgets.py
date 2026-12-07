@@ -774,7 +774,7 @@ def _edit_widget(widget):
             widget.stat.setText(""); widget.val.clear()
             win = widget.window()
             if hasattr(win, '_pve'):
-                win._pve.monitor_many(widget.get_pvs())
+                win._pve.monitor_async(widget.get_pvs())
         print(f"[EDIT MC] label: {old_label!r} -> {widget._label!r}  "
               f"pv: {old_pv!r} -> {widget.pv!r}  custom={widget._custom_label}")
         return
@@ -859,7 +859,7 @@ def _duplicate_widget(widget, canvas):
         win = widget.window()
         if hasattr(win, 'mcs'):
             win.mcs.append(new)
-            if hasattr(win, '_pve'): win._pve.monitor_many(new.get_pvs())
+            if hasattr(win, '_pve'): win._pve.monitor_async(new.get_pvs())
         panel = widget.parent()
         panel_key = getattr(panel, 'key', '?') if panel is not None else '?'
         total_in_panel = len(panel.findChildren(MC)) if panel is not None else -1

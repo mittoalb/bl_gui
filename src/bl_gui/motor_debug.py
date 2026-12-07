@@ -163,7 +163,7 @@ class MotorDetailsDialog(QtWidgets.QDialog):
         self._win = win
         self._pve = getattr(win, "_pve", None)
         if self._pve is not None:
-            self._pve.monitor_many(self._pvs)
+            self._pve.monitor_async(self._pvs)
             self._pve.updated.connect(self._on_pv)
             # PVEngine.monitor() is a no-op if the PV is already being
             # watched (which most motor fields are, from the main

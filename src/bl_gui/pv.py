@@ -15,22 +15,39 @@ class PVEngine(QtCore.QObject):
         self._channels: Dict[str, Channel] = {}
         self._lock = threading.Lock()
         self._shutting_down = False
+        # Last value seen per monitored PV (written from pvaccess threads;
+        # single dict assignments are atomic under the GIL).
+        self._last: Dict[str, str] = {}
 
     def monitor(self, pv_name: str):
         with self._lock:
             if pv_name in self._channels:
                 return
+            if self._shutting_down or not pv_name:
+                return
             try:
                 ch = Channel(pv_name, CA)
-                self._channels[pv_name] = ch
                 ch.subscribe(pv_name, lambda pv, n=pv_name: self._on_change(n, pv))
                 ch.startMonitor()
+                # Register only once the monitor is live — caching a
+                # half-set-up channel made every later monitor() call
+                # return early, so the PV never got a second chance.
+                self._channels[pv_name] = ch
             except Exception as e:
                 print(f"[PV] failed to monitor {pv_name}: {e}")
 
     def monitor_many(self, pvs):
         for pv in pvs:
             self.monitor(pv)
+
+    def monitor_async(self, pvs):
+        """monitor_many on a daemon thread. Channel setup can block for
+        seconds on CA discovery, so GUI-thread callers must use this."""
+        pvs = [p for p in (pvs or []) if p]
+        if not pvs:
+            return
+        threading.Thread(target=self.monitor_many, args=(pvs,),
+                         daemon=True).start()
 
     @staticmethod
     def _extract(pv_obj):
@@ -61,6 +78,15 @@ class PVEngine(QtCore.QObject):
             return str(v)
         return str(v)
 
+    def cached(self, pv_name: str):
+        """Last monitored value, without any network round trip. None if
+        the PV isn't monitored or has never delivered an update."""
+        return self._last.get(pv_name)
+
+    def monitored(self):
+        with self._lock:
+            return list(self._channels.keys())
+
     def get(self, pv_name: str):
         ch = self._channels.get(pv_name)
         if ch is None:
@@ -80,6 +106,7 @@ class PVEngine(QtCore.QObject):
             return
         try:
             val = self._extract(pv_obj)
+            self._last[pv_name] = val
             self.updated.emit(pv_name, val)
         except Exception:
             pass

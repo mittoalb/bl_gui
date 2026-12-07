@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from ..beamlines.bl32id import xanes_calib as _xc
 from . import motors as _mo
 
 
@@ -37,8 +36,18 @@ def _polyfit_interp(pts, col_idx, e_eV_target):
             continue
         if row[0] is None or row[col_idx] is None:
             continue
-        es.append(float(row[0]))
-        vs.append(float(row[col_idx]))
+        try:
+            es.append(float(row[0]))
+            vs.append(float(row[col_idx]))
+        except (TypeError, ValueError):
+            continue
+    # Average repeated energies: duplicates make polyfit ill-conditioned
+    # and divide by zero in the linear fallback.
+    by_e = {}
+    for e, v in zip(es, vs):
+        by_e.setdefault(e, []).append(v)
+    es = sorted(by_e)
+    vs = [sum(by_e[e]) / len(by_e[e]) for e in es]
     if len(es) < 2:
         return None
     if _np is None:
@@ -99,6 +108,9 @@ def interp_at_energy(e_keV: float,
     ``respect_regime=True`` also see ZP X/Y motors marked skip in
     micro regime."""
     if cfg is None:
+        # Lazy: xanes_calib imports PyQt5 for its dialog, and layout /
+        # motor commands must keep working where Qt isn't installed.
+        from ..beamlines.bl32id import xanes_calib as _xc
         cfg = _xc.load_config()
     pts = [p for p in (cfg.get("points") or []) if p and p[0] is not None]
     motors = list(cfg.get("motors") or [])

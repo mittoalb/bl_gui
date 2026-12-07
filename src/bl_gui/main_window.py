@@ -109,10 +109,23 @@ def _bundled_lay_path():
     return _theme_mod._LAY
 
 
+# Set by File → Save Layout As… when the user picks an explicit file;
+# every later save in this session goes there instead of ~/.bl_gui/.
+_SAVE_PATH_OVERRIDE = None
+
+# Top-level layout keys the saver doesn't generate but must not drop
+# (e.g. "_no_defaults", "_panel_grid_cols" or keys a newer version adds).
+# Keys deliberately retired from the format are listed here so they
+# don't come back via passthrough.
+_RETIRED_LAYOUT_KEYS = frozenset({"_deleted_panels", "_nano_mode"})
+
+
 def _user_lay_path():
     """Per-user layout override path: ~/.bl_gui/<bl_name>.json.
     Every save writes here so one user's layout cannot overwrite another's,
     and the shared beamline template in the repo stays pristine."""
+    if _SAVE_PATH_OVERRIDE:
+        return _SAVE_PATH_OVERRIDE
     bl_name = os.path.splitext(os.path.basename(_theme_mod._LAY))[0]
     return os.path.expanduser(f"~/.bl_gui/{bl_name}.json")
 
@@ -135,6 +148,8 @@ def _shaker_auto_freq(exposure, cycles, max_hz=_SHAKER_AUTO_MAX_HZ):
     """cycles / exposure, capped at max_hz. Over the cap, drop to the most
     whole cycles per exposure that fit; if even one cycle is too fast,
     use max_hz itself. Returns (freq_hz, cycles_used or None)."""
+    if not exposure or exposure <= 0:
+        return max_hz, None
     freq = cycles / exposure
     if freq <= max_hz:
         return freq, cycles
@@ -470,7 +485,7 @@ class Win(QtWidgets.QMainWindow):
         if _no_defaults_flag is None:
             # Not set explicitly → infer from whether the layout has
             # panels defined (implicit opt-in).
-            no_defaults = bool(_saved_panels)
+            no_defaults = _saved_panels is not None
         else:
             no_defaults = bool(_no_defaults_flag)
         skip_build = bool(blank) or bool(no_defaults)
@@ -605,7 +620,8 @@ class Win(QtWidgets.QMainWindow):
         pv = cfg.get("pv", "")
         on_pv = cfg.get("on_pv", "")
         off_pv = cfg.get("off_pv", "")
-        opts = dict(cfg.get("opts", {}) or {})
+        saved_opts = dict(cfg.get("opts", {}) or {})
+        opts = dict(saved_opts)
 
         # Build the widget
         if kind == "valve":
@@ -656,7 +672,7 @@ class Win(QtWidgets.QMainWindow):
         if hasattr(self, "_pve"):
             pvs = f.monitored_pvs()
             if pvs:
-                self._pve.monitor_many(pvs)
+                self._pve.monitor_async(pvs)
 
         # Record for persistence
         if record:
@@ -667,7 +683,7 @@ class Win(QtWidgets.QMainWindow):
                 "pv": pv,
                 "on_pv": on_pv,
                 "off_pv": off_pv,
-                "opts": opts,
+                "opts": saved_opts,
             })
 
     def _delete_custom_row(self, field):
@@ -749,7 +765,7 @@ class Win(QtWidgets.QMainWindow):
         so edits made in User Mode immediately reflect in Expert Mode
         (and vice-versa)."""
         if hasattr(self, '_pve') and new_pv:
-            self._pve.monitor_many([new_pv])
+            self._pve.monitor_async([new_pv])
         self._propagate_field_change(field)
 
     def _propagate_field_change(self, source):
@@ -837,6 +853,13 @@ class Win(QtWidgets.QMainWindow):
 
     def _make_panel(self, title, w, h, tab_name):
         canvas = self._tab_canvases.get(tab_name)
+        if canvas is None and self._tab_canvases:
+            # Unknown tab (stale _tab_map entry): a parentless Panel would
+            # pop up as its own top-level window. Use the first tab.
+            print(f"[PANEL] no tab {tab_name!r} for {title!r}; using first tab")
+            tab_name = self._tab_names()[0] if self._tab_names() \
+                else next(iter(self._tab_canvases))
+            canvas = self._tab_canvases[tab_name]
         key = self._unique_key(title, tab_name)
         p = Panel(title, key, canvas); p.resize(w, h)
         # Only call show() when Win itself is already visible (i.e.
@@ -1064,7 +1087,7 @@ class Win(QtWidgets.QMainWindow):
         # A convenience launcher button (non-PV). Keep as plain button.
         bp = QtWidgets.QPushButton("PyStream"); bp.setFixedSize(90, 28)
         bp.setStyleSheet("background:#27ae60;color:#fff;font-weight:bold;font-size:10pt;border-radius:3px;")
-        bp.clicked.connect(lambda: subprocess.Popen(["/home/beams/USERTXM/scripts/start_pystream.sh"], start_new_session=True))
+        bp.clicked.connect(self._launch_pystream)
         iol.addWidget(bp, 0, len(inout_rows), 2, 1)
         # QGMax one-shot optimization — writes the request file that
         # pystream's background watcher picks up. The button polls the
@@ -1100,6 +1123,23 @@ class Win(QtWidgets.QMainWindow):
 
         p.setLayout(iol); p.setGeometry(0, iy, 1024, 70)
         _st['iy'] = iy
+
+    _PYSTREAM_CMD_DEFAULT = "/home/beams/USERTXM/scripts/start_pystream.sh"
+
+    def _launch_pystream(self):
+        # Override with $BL_GUI_PYSTREAM_CMD on hosts where the 32-ID
+        # script doesn't exist. An exception escaping a Qt slot aborts
+        # the whole GUI under PyQt5, so failures go to the status bar.
+        import shlex
+        cmd = os.environ.get("BL_GUI_PYSTREAM_CMD") or self._PYSTREAM_CMD_DEFAULT
+        try:
+            subprocess.Popen(shlex.split(cmd), start_new_session=True,
+                             stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except Exception as e:  # noqa: BLE001
+            print(f"[PYSTREAM] launch failed ({cmd!r}): {e}")
+            self.statusBar().showMessage(f"PyStream launch failed: {e}", 6000)
 
     def _build_panel_energy(self, tab_name):
         _st = self._build_state; GAP = _st['GAP']
@@ -1590,11 +1630,9 @@ class Win(QtWidgets.QMainWindow):
         new_key = panel_key.rsplit("::", 1)[0] + f"::{target_tab}"
         if new_key in self._panels and new_key != old_key:
             self._next_panel_id += 1
-            new_key = panel_key.rsplit("::", 1)[0] + f"#{self._next_panel_id}::{target_tab}"
-        self._panels.pop(old_key, None)
-        self._panel_tab_map.pop(old_key, None)
-        panel.key = new_key
-        self._panels[new_key] = panel
+            base = panel_key.rsplit("::", 1)[0].split("#")[0]
+            new_key = f"{base}#{self._next_panel_id}::{target_tab}"
+        self._rekey_panel(old_key, new_key)
         self._panel_tab_map[new_key] = target_tab
         for i in range(self.tab_widget.count()):
             if self.tab_widget.tabText(i) == target_tab:
@@ -1656,7 +1694,7 @@ class Win(QtWidgets.QMainWindow):
             lay.addWidget(new_mc)
             self.mcs.append(new_mc)
             if hasattr(self, '_pve'):
-                self._pve.monitor_many(new_mc.get_pvs())
+                self._pve.monitor_async(new_mc.get_pvs())
 
         for text, atype, aval, bg, fg, fs in src_btns:
             new_btn = CfgButton(text, atype, aval, bg, fg, fs, new_panel)
@@ -1768,12 +1806,19 @@ class Win(QtWidgets.QMainWindow):
         tab = self._panel_tab_map.pop(old_key, None)
         if tab is not None:
             self._panel_tab_map[new_key] = tab
-        slot = self._pv_fields.pop(old_key, None)
-        if slot is not None:
-            self._pv_fields[new_key] = slot
-        pw = getattr(self, "_plugin_widgets", None)
-        if pw is not None and old_key in pw:
-            pw[new_key] = pw.pop(old_key)
+        # Every other per-panel-key dict, so custom rows, PV overrides,
+        # "emptied on purpose" markers and button deletions follow the
+        # panel instead of being saved under a key that no longer exists.
+        for name in ("_pv_fields", "_plugin_widgets", "_custom_rows",
+                     "_deleted_buttons"):
+            d = getattr(self, name, None)
+            if d is not None and old_key in d:
+                d[new_key] = d.pop(old_key)
+        if old_key in self._mc_touched:
+            self._mc_touched.discard(old_key)
+            self._mc_touched.add(new_key)
+        if getattr(self, "_selected_panel_key", None) == old_key:
+            self._selected_panel_key = new_key
 
     def _snapshot_panel(self, panel_key: str):
         """Capture the full state of a panel so it can be recreated
@@ -1817,6 +1862,9 @@ class Win(QtWidgets.QMainWindow):
                 d = f.get_pvs_dict() if hasattr(f, "get_pvs_dict") else None
                 out[fid] = d if d is not None else getattr(f, "pv", "")
             snap["pv_fields"] = out
+        rows = self._custom_rows.get(panel_key)
+        if rows:
+            snap["custom_rows"] = json.loads(json.dumps(rows))
         return snap
 
     def _restore_panel(self, snapshot: dict):
@@ -1844,6 +1892,11 @@ class Win(QtWidgets.QMainWindow):
                 if canvas is None:
                     return None
                 new_p = Panel(base, self._unique_key(base, tab), canvas)
+                # A bare panel needs a layout, or restored motor cards
+                # end up parentless (never shown, still updated).
+                _bl = QtWidgets.QHBoxLayout(new_p) if snapshot.get("mcs") \
+                    else QtWidgets.QVBoxLayout(new_p)
+                _bl.setContentsMargins(6, 22, 6, 6); _bl.setSpacing(3)
                 if self.isVisible():
                     new_p.show()  # runtime restore — safe to show now
                 self._panels[new_p.key] = new_p
@@ -1860,7 +1913,13 @@ class Win(QtWidgets.QMainWindow):
         new_keys = [k for k in self._panels if k not in before_keys]
         if not new_keys:
             return None
-        new_key = new_keys[0]
+        # A preset builder may create several panels; the one we want
+        # is the panel whose base name matches the snapshot.
+        same_base = [k for k in new_keys
+                     if k.split("::")[0].split("#")[0] == base]
+        new_key = (same_base or new_keys)[0]
+        if new_key in self._deleted_panels:
+            self._deleted_panels.remove(new_key)
         p = self._panels[new_key]
         g = snapshot.get("geometry")
         if isinstance(g, list) and len(g) == 4:
@@ -1917,10 +1976,27 @@ class Win(QtWidgets.QMainWindow):
                 f.pv = saved.strip()
             elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
                 f.set_pvs_dict(saved)
+        for cfg in snapshot.get("custom_rows") or []:
+            try:
+                self._add_custom_pv_row(p, cfg, record=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"[RESTORE] custom row {cfg.get('field_id')!r} failed: {e}")
         if plugin_kind:
             if not hasattr(self, "_plugin_widgets"):
                 self._plugin_widgets = {}
             self._plugin_widgets[new_key] = plugin_kind
+        # Subscribe the restored panel's PVs — _start_monitors only ran
+        # once at startup, so without this a pasted / undo-restored
+        # panel would show no live values.
+        pve = getattr(self, "_pve", None)
+        if pve is not None:
+            pvs = []
+            for mc in p.findChildren(MC):
+                pvs.extend(mc.get_pvs())
+            for f in self._pv_fields.get(new_key, {}).values():
+                if hasattr(f, "monitored_pvs"):
+                    pvs.extend(f.monitored_pvs())
+            pve.monitor_async(pvs)
         p.set_edit(self._edit_mode)
         return new_key
 
@@ -1958,6 +2034,13 @@ class Win(QtWidgets.QMainWindow):
             self.mcs = [m for m in self.mcs if m not in panel_mcs]
             # Remove PVField / ValveField registrations for this panel
             self._pv_fields.pop(panel_key, None)
+            # Drop per-panel persistence so a deleted panel's custom rows
+            # / plugin kind aren't written back as orphans on save (the
+            # undo snapshot above carries them for restore).
+            self._custom_rows.pop(panel_key, None)
+            getattr(self, "_plugin_widgets", {}).pop(panel_key, None)
+            getattr(self, "_deleted_buttons", {}).pop(panel_key, None)
+            self._mc_touched.discard(panel_key)
             # Drop any In/Out row-label references that live inside this panel;
             # otherwise the C++ QLabels get destroyed with the panel while
             # self._io_labels keeps dangling PyQt wrappers, and the next
@@ -1984,24 +2067,31 @@ class Win(QtWidgets.QMainWindow):
         # Save outgoing tab's window size
         if hasattr(self, '_current_tab'):
             prev = self._current_tab
-            if prev:
+            if prev and self.isVisible() and not (
+                    self.isMaximized() or self.isFullScreen()):
                 self._tab_sizes[prev] = (self.width(), self.height())
         tab_name = self.tab_widget.tabText(idx)
         self._current_tab = tab_name
         # Apply window size for this tab
         size = self._tab_sizes.get(tab_name)
-        if size:
-            self.showNormal()
+        # No showNormal(): during __init__ (first addTab fires this) it
+        # showed the window before the panel hierarchy existed, and at
+        # runtime it un-maximized the user's window on every tab switch.
+        if size and not (self.isMaximized() or self.isFullScreen()):
             self.resize(size[0], size[1])
         # Edit controls only visible in edit-allowed mode on non-User tabs
         if self._allow_edit:
-            is_user = (tab_name == "User Mode")
-            self.font_slider.setVisible(not is_user)
-            self.font_lbl.setVisible(not is_user)
-            self._font_label_widget.setVisible(not is_user)
-            self.add_panel_btn.setVisible(not is_user)
-            self.add_tab_btn.setVisible(not is_user)
-            self.add_widget_btn.setVisible(not is_user)
+            # Editor controls only while edit mode is on (matches
+            # _toggle_edit); the 32-ID "User Mode" tab additionally hides
+            # them.
+            show = bool(getattr(self, "_edit_mode", False)) \
+                and tab_name != "User Mode"
+            self.font_slider.setVisible(show)
+            self.font_lbl.setVisible(show)
+            self._font_label_widget.setVisible(show)
+            self.add_panel_btn.setVisible(show)
+            self.add_tab_btn.setVisible(show)
+            self.add_widget_btn.setVisible(show)
 
     def _tab_context_menu(self, pos):
         if not self._allow_edit or not self._edit_mode: return
@@ -2095,11 +2185,9 @@ class Win(QtWidgets.QMainWindow):
         # Update panel keys and tab map
         for old_key in list(self._panels.keys()):
             if self._panel_tab_map.get(old_key) == old_name:
-                panel = self._panels.pop(old_key)
                 base = old_key.rsplit("::", 1)[0]
                 new_key = f"{base}::{text}"
-                panel.key = new_key
-                self._panels[new_key] = panel
+                self._rekey_panel(old_key, new_key)
                 self._panel_tab_map[new_key] = text
         self.tab_widget.setTabText(idx, text)
 
@@ -2116,7 +2204,12 @@ class Win(QtWidgets.QMainWindow):
             if reply != QtWidgets.QMessageBox.Yes: return
             for pk in panels_in_tab:
                 self._move_panel_to_tab(pk, other_tabs[0])
-        self._tab_canvases.pop(tab_name, None); self.tab_widget.removeTab(idx)
+        self._tab_canvases.pop(tab_name, None)
+        self._tab_sizes.pop(tab_name, None)
+        page = self.tab_widget.widget(idx)
+        self.tab_widget.removeTab(idx)
+        if page is not None:
+            page.deleteLater()
 
     def _add_new_tab(self):
         text, ok = QtWidgets.QInputDialog.getText(self, "New Tab", "Tab name:")
@@ -2746,18 +2839,29 @@ class Win(QtWidgets.QMainWindow):
         else:
             self._edit_guard.cancel()
             app.removeEventFilter(self._edit_guard)
+        def _set_edit_disabled(w):
+            # Only re-enable widgets this toggle disabled: a QGMax button
+            # mid-run or a motor card held disabled by its _able PV must
+            # stay disabled when edit mode ends.
+            if on:
+                if w.isEnabled():
+                    w.setEnabled(False)
+                    w.setProperty("_bl_gui_edit_disabled", True)
+            elif w.property("_bl_gui_edit_disabled"):
+                w.setProperty("_bl_gui_edit_disabled", False)
+                w.setEnabled(True)
         for p in self._panels.values():
             p.set_edit(on)
             for w in p.findChildren(QtWidgets.QPushButton):
-                if not isinstance(w, CfgButton): w.setEnabled(not on)
+                if not isinstance(w, CfgButton): _set_edit_disabled(w)
             for w in p.findChildren(QtWidgets.QLineEdit):
                 # Plugin widgets (e.g. web view URL bar) can mark
                 # themselves as always-enabled so their config field
                 # stays editable while the panel is being repositioned.
                 if w.property("_bl_gui_always_enabled"):
                     continue
-                w.setEnabled(not on)
-            for w in p.findChildren(QtWidgets.QComboBox): w.setEnabled(not on)
+                _set_edit_disabled(w)
+            for w in p.findChildren(QtWidgets.QComboBox): _set_edit_disabled(w)
         # Enable "Edit PV..." right-click on each PVField while in edit mode
         for slot in self._pv_fields.values():
             for f in slot.values():
@@ -2800,8 +2904,11 @@ class Win(QtWidgets.QMainWindow):
             self._start_edit_autosave()
         else:
             self._stop_edit_autosave()
-            self._save_layout()
-            self.statusBar().showMessage("Layout saved.", 3000)
+            if self._save_layout():
+                self.statusBar().showMessage("Layout saved.", 3000)
+            else:
+                self.statusBar().showMessage(
+                    f"SAVE FAILED — {getattr(self, '_last_save_error', '')}", 10000)
             self.statusBar().setStyleSheet("")
 
     def _on_edit_toggle_clicked(self, checked: bool):
@@ -2842,10 +2949,13 @@ class Win(QtWidgets.QMainWindow):
 
     # ── save / load ──────────────────────────────────────────────────
 
-    def _save_layout(self):
+    def _save_layout(self, path=None):
+        """Write the layout. Returns True on success, False on failure
+        (the error is printed) so callers can report it honestly."""
         # Capture current tab's window size
         cur_tab = self.tab_widget.tabText(self.tab_widget.currentIndex())
-        if cur_tab:
+        if cur_tab and self.isVisible() and not (
+                self.isMaximized() or self.isFullScreen()):
             self._tab_sizes[cur_tab] = (self.width(), self.height())
         data = {"_font_scale": self.font_slider.value(), "_tabs": self._tab_names(),
                 "_tab_sizes": {k: list(v) for k, v in self._tab_sizes.items()},
@@ -2936,9 +3046,20 @@ class Win(QtWidgets.QMainWindow):
             v = data.get(k)
             if isinstance(v, (dict, list)) and not v:
                 data.pop(k, None)
+        # Carry over top-level keys from the loaded file that this saver
+        # doesn't produce. Without this the first Ctrl+S dropped e.g.
+        # "_no_defaults", and the user copy (which wins on next load)
+        # brought back every 32-ID default panel.
+        for k, v in (getattr(self, "_layout_passthrough", None) or {}).items():
+            if k not in data and k not in _EMPTY_SKIP \
+                    and k not in _RETIRED_LAYOUT_KEYS and k != "_shaker_sync":
+                data[k] = v
+        # Panels listed in "_panels" is the opt-in set; an empty dict
+        # must still be written so "delete every panel" survives reload.
+        data["_panels"] = data.get("_panels") or {}
         # Always save to the per-user path — never overwrite the shared
         # bundled template. Create ~/.bl_gui/ on demand.
-        lay_path = _user_lay_path()
+        lay_path = path or _user_lay_path()
         try:
             os.makedirs(os.path.dirname(lay_path), exist_ok=True)
             # Write via temp + rename + fsync so a crash mid-write can't
@@ -2964,10 +3085,13 @@ class Win(QtWidgets.QMainWindow):
             iolabels = data.get("_io_labels", {})
             if iolabels:
                 print(f"[SAVE]   io_labels: {iolabels}")
+            return True
         except Exception as e:
             print(f"[SAVE] FAILED: {e}")
             import traceback
             traceback.print_exc()
+            self._last_save_error = f"{lay_path}: {e}"
+            return False
 
     def _load_layout(self):
         user_path = _user_lay_path()
@@ -2981,6 +3105,7 @@ class Win(QtWidgets.QMainWindow):
             return
         try:
             with open(lay_path) as f: data = json.load(f)
+            self._layout_passthrough = dict(data)
             fs = data.get("_font_scale")
             if fs is not None: self.font_slider.setValue(int(fs))
             # Deliberately DO NOT read _nano_mode from the layout JSON.
@@ -3222,7 +3347,9 @@ class Win(QtWidgets.QMainWindow):
             # from _panels absence.
             deleted = data.get("_deleted_panels", [])
             self._deleted_panels = list(deleted)
-            keep_keys = set(panels_saved.keys()) if panels_saved else None
+            # "_panels": {} (user deleted everything) is still an opt-in
+            # list — an empty one. Only a missing key means "no list".
+            keep_keys = set(panels_saved.keys()) if "_panels" in data else None
             for k in list(self._panels.keys()):
                 if k in deleted:
                     self._remove_panel(k, record=False)
@@ -3518,7 +3645,11 @@ class Win(QtWidgets.QMainWindow):
         self._pve = PVEngine(self); self._pve.updated.connect(self._on_pv)
         pvs = set()
         for m in self.mcs: pvs.update(m.get_pvs())
-        pvs.add(_CAM_EXPOSURE_RBV)         # shaker Auto follows the real exposure
+        # Shaker Auto follows the real exposure — only subscribe when the
+        # layout actually has a shaker, so other beamlines don't get a
+        # dead 32-ID PV.
+        if any(s.get("shaker_freq") is not None for s in self._pv_fields.values()):
+            pvs.add(_CAM_EXPOSURE_RBV)
         # All non-motor readbacks/setpoints/LEDs/combos come from PVFields now
         for slot in self._pv_fields.values():
             for f in slot.values():
@@ -3556,11 +3687,13 @@ class Win(QtWidgets.QMainWindow):
         from . import snapshot as _snap
         if not hasattr(self, "_pve"):
             return
-        pv_names = list(self._pve._channels.keys())
+        pv_names = self._pve.monitored()
         if not pv_names:
             print("[SNAPSHOT] tick skipped: no PVs monitored yet")
             return
-        curr = _snap.take_snapshot(pv_names, self._pve.get)
+        # Monitor cache, not pve.get(): a blocking CA get per PV on the GUI
+        # thread froze the window every hour when IOCs were down.
+        curr = _snap.take_snapshot(pv_names, self._pve.cached)
         prev = _snap.newest_snapshot()
         changed = _snap.diff_pv_values(prev or {}, curr)
         # First-ever tick has prev=None → always saves. Subsequent
@@ -3666,19 +3799,42 @@ class Win(QtWidgets.QMainWindow):
         # edit done in-session would silently vanish on window-close.
         # In view mode we still do NOT save so a closed-without-Ctrl+S
         # cannot stomp on an externally hand-edited layout.json.
+        # aboutToQuit also routes here, so only run the teardown once.
+        if getattr(self, "_closed", False):
+            event.accept()
+            return
+        self._closed = True
         if getattr(self, "_edit_mode", False):
             try: self._save_layout()
             except Exception as e: print(f"[SAVE] close-event save failed: {e}")
-        if hasattr(self, '_pve'): self._pve.stop_all()
+        for t in ("_qgmax_timer", "_snap_timer", "_energy_wait_timer",
+                  "_edit_autosave_timer"):
+            timer = getattr(self, t, None)
+            try:
+                if timer is not None:
+                    timer.stop()
+            except Exception:
+                pass
+        h = getattr(self, "_harmonic", None)
+        if h is not None:
+            try: h.set_enabled(False)
+            except Exception as e: print(f"[CLOSE] harmonic stop failed: {e}")
+        if hasattr(self, '_pve'):
+            try: self._pve.stop_all()
+            except Exception as e: print(f"[CLOSE] PV teardown failed: {e}")
         event.accept()
 
     def _explicit_save_layout(self):
         """User-triggered save — the ONLY way the layout file gets written
         outside of the edit-mode exit. Shows a confirmation in the status
         bar so the user sees it happened."""
-        self._save_layout()
+        ok = self._save_layout()
         try:
-            self.statusBar().showMessage(f"Saved layout to {_user_lay_path()}", 4000)
+            if ok:
+                self.statusBar().showMessage(f"Saved layout to {_user_lay_path()}", 4000)
+            else:
+                self.statusBar().showMessage(
+                    f"SAVE FAILED — {getattr(self, '_last_save_error', '')}", 10000)
         except Exception:
             pass
 
@@ -3687,12 +3843,8 @@ class Win(QtWidgets.QMainWindow):
         the current layout there, then rebind this session so all
         subsequent saves go to the new file. The window title and
         self._bl_name update to the new basename. Does not touch the
-        old file.
-
-        Under the hood we rebind ``theme._LAY`` because
-        ``_user_lay_path`` derives from its basename — that's the
-        single source of truth for the layout name across the module.
-        """
+        old file."""
+        global _SAVE_PATH_OVERRIDE
         default_dir = os.path.expanduser("~/.bl_gui")
         os.makedirs(default_dir, exist_ok=True)
         default_path = os.path.join(default_dir, f"{self._bl_name}.json")
@@ -3703,21 +3855,13 @@ class Win(QtWidgets.QMainWindow):
             return
         if not path.endswith(".json"):
             path += ".json"
-        # Rebind the module-level layout path so _user_lay_path (used
-        # by _save_layout) targets the new file. We point _LAY at the
-        # new path directly — _user_lay_path takes its basename and
-        # rewrites the directory to ~/.bl_gui/, but if the user chose
-        # a path outside ~/.bl_gui/ we still want to save there, so we
-        # temporarily override _user_lay_path via monkey-patch for
-        # this one save, then reset _LAY so future saves reuse the
-        # new basename correctly.
         target = os.path.abspath(path)
         target_dir = os.path.dirname(target)
         target_base = os.path.basename(target)
         # If the user chose a path outside ~/.bl_gui/, warn — the
         # normal load flow only searches ~/.bl_gui/ + bundled dirs, so
         # a file elsewhere won't be found on next launch unless they
-        # symlink or use an absolute path CLI arg.
+        # pass the absolute path on the CLI.
         if os.path.abspath(target_dir) != os.path.abspath(default_dir):
             reply = QtWidgets.QMessageBox.question(
                 self, "Non-standard location",
@@ -3730,34 +3874,16 @@ class Win(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.Yes)
             if reply != QtWidgets.QMessageBox.Yes:
                 return
-        # Write the current layout directly to `target` (bypasses the
-        # ~/.bl_gui/ rewrite in _user_lay_path). Reuse _save_layout by
-        # temporarily overriding _theme_mod._LAY so its internal calls
-        # to _user_lay_path point at `target`.
-        old_lay = _theme_mod._LAY
-        try:
-            # Point _LAY at a synthetic bundled-style path whose
-            # basename is the new file's basename AND whose directory
-            # is the target directory. This makes _user_lay_path
-            # return exactly `target` (it derives dir from ~/.bl_gui
-            # by default, but we override with a fake bundled path so
-            # basename matching gives us the right file).
-            _theme_mod._LAY = os.path.join(target_dir, target_base)
-            # Monkey-patch _user_lay_path just for this save so it
-            # honours the exact target directory instead of forcing
-            # ~/.bl_gui/. Restored in the finally block.
-            import bl_gui.main_window as _mod
-            _orig_user_lay = _mod._user_lay_path
-            _mod._user_lay_path = lambda: target
-            try:
-                self._save_layout()
-            finally:
-                _mod._user_lay_path = _orig_user_lay
-        except Exception as e:  # noqa: BLE001
-            _theme_mod._LAY = old_lay
+        if not self._save_layout(path=target):
             QtWidgets.QMessageBox.critical(
-                self, "Save Failed", f"Could not save to {target}:\n{e}")
+                self, "Save Failed",
+                f"Could not save to {target}:\n"
+                f"{getattr(self, '_last_save_error', '')}")
             return
+        # Commit the rebind only after the write succeeded: every later
+        # save in this session goes to exactly `target`.
+        _SAVE_PATH_OVERRIDE = target
+        _theme_mod._LAY = target
         # Success — commit the rebind so future Ctrl+S goes to the
         # new file, and refresh the title.
         new_bl_name = os.path.splitext(target_base)[0]
@@ -3835,7 +3961,7 @@ class Win(QtWidgets.QMainWindow):
             print(f"[REGIME] refreshed from file -> "
                   f"{'NANO' if new else 'MICRO'}")
 
-    def _on_set_energy(self):
+    def _on_set_energy(self, *_signal_args, e_keV=None):
         """Go button in the Energy panel. If the EPICS calibration-file PVs
         (EnergyCalibrationFileOne / Two) are both blank, use the local ZP
         calibration table (~/.bl_gui/bl32id_zp_calibration.json) to drive
@@ -3853,12 +3979,12 @@ class Win(QtWidgets.QMainWindow):
                 use_cal_on = bool(f._is_open); break
         print(f"[ENERGY] use_cal_on={use_cal_on}")
         if use_cal_on:
-            self._move_motors_from_plugin()
+            self._move_motors_from_plugin(e_keV=e_keV)
             # Also refresh the EPICS cal files from the SAME JSON. Without
             # this, EnergySet=1 (below) makes the IOC re-apply whatever
             # was in EnergyCalibrationFileOne/Two from an earlier click,
             # overwriting the QG/X/Y/Z values we just direct-caput.
-            self._apply_zp_calib_from_plugin()
+            self._apply_zp_calib_from_plugin(e_keV=e_keV)
         caput_bg("32id:TXMOptics:EnergySet", 1)
 
     def _on_element_move(self, cmb):
@@ -3885,10 +4011,10 @@ class Win(QtWidgets.QMainWindow):
         #    User Mode and Expert Mode SP fields will echo the value on
         #    the next callback — no need to touch either widget directly.
         caput_bg("32id:TXMOptics:Energy", f"{kev:.3f}")
-        # 2) Give the SP caput a beat to reach the IOC so that when
-        #    _on_set_energy runs _move_motors_from_plugin (which uses
-        #    the current SP), it sees the value we just wrote.
-        QtCore.QTimer.singleShot(400, self._on_set_energy)
+        # 2) Give the SP caput a beat to reach the IOC before EnergySet.
+        #    The motor targets use `kev` directly, not the SP widget text,
+        #    which may not have been refreshed by the monitor yet.
+        QtCore.QTimer.singleShot(400, lambda k=kev: self._on_set_energy(e_keV=k))
         # 3) Kick off the wait-for-done poller. It also self-arms with
         #    a "must first see busy=1" latch so a stale busy=0 reading
         #    right after the caput doesn't fire QGMax prematurely.
@@ -3915,6 +4041,10 @@ class Win(QtWidgets.QMainWindow):
         self._energy_wait_timer.stop()
         import time as _time
         state = {"start": _time.time(), "saw_busy": False}
+        busy_pv = "32id:TXMOptics:EnergyBusy"
+        # Read the monitor cache in the tick: a synchronous pve.get() here
+        # blocked the GUI thread every 500 ms when the IOC was slow/down.
+        pve.monitor_async([busy_pv])
 
         def _tick():
             elapsed = _time.time() - state["start"]
@@ -3923,7 +4053,7 @@ class Win(QtWidgets.QMainWindow):
                       f"EnergyBusy → 0; skipping QGMax")
                 self._energy_wait_timer.stop()
                 return
-            raw = pve.get("32id:TXMOptics:EnergyBusy")
+            raw = pve.cached(busy_pv)
             if raw is None:
                 return
             # EnergyBusy is a busy record: 1/"Busy" while active, 0/"Done"
@@ -3979,7 +4109,7 @@ class Win(QtWidgets.QMainWindow):
             )
         self._harmonic.set_enabled(on)
         # Keep every mirror button (both tabs) in sync visually.
-        for b in getattr(self, "_harmonic_buttons", []):
+        for b in self._live_buttons("_harmonic_buttons"):
             if b.isChecked() != on:
                 b.blockSignals(True); b.setChecked(on); b.blockSignals(False)
             self._style_harmonic_button(b, on=on)
@@ -4012,7 +4142,7 @@ class Win(QtWidgets.QMainWindow):
             ts = qgmax_trigger.trigger()
             # Reflect state immediately — don't wait for the next poll tick.
             self._qgmax_running = True
-            for b in getattr(self, "_qgmax_buttons", []):
+            for b in self._live_buttons("_qgmax_buttons"):
                 self._style_qgmax_button(b, running=True)
             self.statusBar().showMessage(
                 f"QGMax trigger sent (ts={ts:.1f}) — optimization running…", 4000)
@@ -4046,7 +4176,7 @@ class Win(QtWidgets.QMainWindow):
         running = bool(st and st.get("running"))
         if running != getattr(self, "_qgmax_running", False):
             self._qgmax_running = running
-            for b in getattr(self, "_qgmax_buttons", []):
+            for b in self._live_buttons("_qgmax_buttons"):
                 self._style_qgmax_button(b, running=running)
             if not running:
                 self.statusBar().showMessage("QGMax: done.", 3000)
@@ -4076,7 +4206,20 @@ class Win(QtWidgets.QMainWindow):
         print(f"[SP] {sp_field.field_id}: caput {sp_field.pv} {txt!r}")
         caput_bg(sp_field.pv, txt)
 
-    def _move_motors_from_plugin(self):
+    def _energy_sp_kev(self):
+        """Current Energy SP (keV) from the panel widget, or None."""
+        for slot in self._pv_fields.values():
+            f = slot.get("energy_sp")
+            if f is not None:
+                try:
+                    return float(f._inner.text())
+                except (ValueError, AttributeError):
+                    print("[ENERGY] energy setpoint not numeric; aborting")
+                    return None
+        print("[ENERGY] no energy_sp widget found")
+        return None
+
+    def _move_motors_from_plugin(self, *_signal_args, e_keV=None):
         """Linear-interpolate X/Y/Z/QG-V/QG-H at the current Energy SP
         from the ZP calibration table and caput the positions to each
         motor. Used when the EPICS cal-file PVs are empty: bl_gui acts
@@ -4088,19 +4231,10 @@ class Win(QtWidgets.QMainWindow):
         prints one line per motor in the historical ``[ENERGY]``
         format so anything grepping the log keeps working."""
         self._refresh_regime()
-        sp = None
-        for slot in self._pv_fields.values():
-            f = slot.get("energy_sp")
-            if f is not None:
-                sp = f; break
-        if sp is None:
-            print("[ENERGY] no energy_sp widget found")
-            return
-        try:
-            e_keV = float(sp._inner.text())
-        except (ValueError, AttributeError):
-            print("[ENERGY] energy setpoint not numeric; aborting")
-            return
+        if e_keV is None:
+            e_keV = self._energy_sp_kev()
+            if e_keV is None:
+                return
 
         from .headless.calib import move_motors_to_energy
         # ``_nano_mode`` is refreshed above; when False (micro), the
@@ -4145,25 +4279,16 @@ class Win(QtWidgets.QMainWindow):
         except Exception as e:
             print(f"[ENERGY] failed to persist range_keV: {e}")
 
-    def _apply_zp_calib_from_plugin(self):
+    def _apply_zp_calib_from_plugin(self, *_signal_args, e_keV=None):
         """Auto-generate two EPICS cal files at E_target ± range (range
         comes from the ZP calibration tab). Each file holds X/Y/Z motor
         positions INTERPOLATED from the local calibration table at that
         energy."""
         self._refresh_regime()
-        sp_widget = None
-        for slot in self._pv_fields.values():
-            f = slot.get("energy_sp")
-            if f is not None:
-                sp_widget = f; break
-        if sp_widget is None:
-            print("[ENERGY] could not locate energy_sp field")
-            return
-        try:
-            e_keV = float(sp_widget._inner.text())
-        except (ValueError, AttributeError):
-            print("[ENERGY] energy setpoint not numeric; aborting")
-            return
+        if e_keV is None:
+            e_keV = self._energy_sp_kev()
+            if e_keV is None:
+                return
 
         from .beamlines.bl32id import xanes_calib
         cfg = xanes_calib.load_config()
@@ -4207,10 +4332,13 @@ class Win(QtWidgets.QMainWindow):
                   f"skipping {skipped} ZP X/Y motor(s), "
                   f"{len(axis_pvs)} motors remain")
 
-        try:
-            os.makedirs(self._CAL_FILE_DIR, exist_ok=True)
-        except Exception as ex:
-            print(f"[ENERGY] cal dir not writable: {ex} — aborting")
+        # Directory the TXMOptics IOC reads cal files from: calibration
+        # JSON "cal_file_dir" > $BL_GUI_CAL_FILE_DIR > 32-ID default.
+        cal_dir = (cfg.get("cal_file_dir")
+                   or os.environ.get("BL_GUI_CAL_FILE_DIR")
+                   or self._CAL_FILE_DIR)
+        if not os.path.isdir(cal_dir):
+            print(f"[ENERGY] cal dir {cal_dir!r} does not exist — aborting")
             return
 
         def _name(e_keV_val):
@@ -4221,15 +4349,20 @@ class Win(QtWidgets.QMainWindow):
         for e_target_keV in (e_lo_keV, e_hi_keV):
             e_target_eV = e_target_keV * 1000.0
             fname = _name(e_target_keV)
-            fpath = os.path.join(self._CAL_FILE_DIR, fname)
+            fpath = os.path.join(cal_dir, fname)
             try:
-                with open(fpath, "w") as f:
+                # temp + rename: the IOC may open the file at any moment
+                # and must never see a half-written one.
+                tmp = fpath + ".tmp"
+                with open(tmp, "w") as f:
                     f.write(f"energy {e_target_keV:g}\n")
                     for pv_name, col, _lbl in axis_pvs:
                         if not pv_name: continue
                         v = _interp_at(col, e_target_eV)
                         if v is None: continue
                         f.write(f"{pv_name} {v:.6f}\n")
+                    f.flush(); os.fsync(f.fileno())
+                os.replace(tmp, fpath)
                 print(f"[ENERGY] wrote {fpath} (E={e_target_keV:g} keV)")
                 filenames.append(fname)
             except Exception as ex:
@@ -4281,6 +4414,15 @@ class Win(QtWidgets.QMainWindow):
             if not sip.isdeleted(c) and not sip.isdeleted(s)]
         return self._shaker_sync_widgets
 
+    def _live_buttons(self, attr):
+        """Prune deleted widgets from a per-tab mirror-button list
+        (``_qgmax_buttons`` / ``_harmonic_buttons``). Touching a button
+        whose panel was deleted raises RuntimeError inside a timer slot."""
+        from PyQt5 import sip
+        live = [b for b in getattr(self, attr, []) if not sip.isdeleted(b)]
+        setattr(self, attr, live)
+        return live
+
     def _set_shaker_sync(self, enabled=None, cycles=None):
         """Update the auto-follow settings and mirror them onto every
         Shaker panel (one per tab)."""
@@ -4331,9 +4473,11 @@ class Win(QtWidgets.QMainWindow):
         caput_bg(freq_pv, freq)
 
     def _apply_cam_binning(self):
-        """Direct copy of pystream's DetectorControlDialog._apply_binning.
-        Blocking, main-thread, subprocess caput -c. No pool, no thread,
-        no PVField races. Exact same order & timing as pystream.
+        """Direct copy of pystream's DetectorControlDialog._apply_binning:
+        subprocess caput -c in a fixed order. Widget values are read here
+        on the GUI thread; the caput/caget sequence runs on a worker
+        thread so a down camera IOC can't freeze the window (up to ~60 s
+        of timeouts otherwise).
 
         Every tab (User Mode, Expert Mode, …) builds its own Camera
         panel with its own cam_binx/cam_biny fields, so we identify
@@ -4342,7 +4486,7 @@ class Win(QtWidgets.QMainWindow):
         would always be the User Mode panel).
         """
         import time as _time
-        prefix = "32idbSP1:cam1"
+        prefix = None
 
         # Which panel fired? sender() is the QLineEdit whose Enter was pressed.
         # Match it against each slot's cam_binx/cam_biny _inner to find the
@@ -4362,16 +4506,37 @@ class Win(QtWidgets.QMainWindow):
                 except ValueError:
                     print("[BIN] non-integer in Bin X / Bin Y — aborting")
                     return
+                # Camera prefix from the field's own PV ("<P>:BinX"), so a
+                # layout pointing the Camera panel at another detector
+                # bins that detector, not 32-ID's.
+                bx_pv = getattr(slot["cam_binx"], "pv", "") or ""
+                if bx_pv.endswith(":BinX"):
+                    prefix = bx_pv[:-len(":BinX")]
                 break
         if binx is None:
             print("[BIN] cam_binx / cam_biny fields not found in _pv_fields")
             return
+        if not prefix:
+            print("[BIN] cannot derive camera prefix from the Bin X PV — aborting")
+            return
+        import threading
+        threading.Thread(target=self._apply_cam_binning_worker,
+                         args=(prefix, binx, biny), daemon=True,
+                         name="cam-binning").start()
+
+    @staticmethod
+    def _apply_cam_binning_worker(prefix, binx, biny):
+        import time as _time
 
         def caput_c(pv, val):
-            r = subprocess.run(
-                ["caput", "-c", pv, str(val)],
-                capture_output=True, text=True, timeout=10,
-            )
+            try:
+                r = subprocess.run(
+                    ["caput", "-c", pv, str(val)],
+                    capture_output=True, text=True, timeout=10,
+                )
+            except subprocess.TimeoutExpired:
+                print(f"[BIN] caput -c {pv} {val} TIMEOUT")
+                return
             if r.returncode != 0:
                 print(f"[BIN] caput -c {pv} {val} FAILED "
                       f"rc={r.returncode} stderr={r.stderr.strip()!r}")
