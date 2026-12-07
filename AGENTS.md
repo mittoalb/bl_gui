@@ -213,8 +213,8 @@ bl_gui/
     ├── __init__.py
     ├── __main__.py           ─ python -m bl_gui entry
     ├── main_window.py        ─ Win class, panels, save/load, all wiring
-    ├── motor.py              ─ MC motor card widget; GROUPS list of
-    │                            motor PVs; SET button, flash-on-move
+    ├── motor.py              ─ MC motor card widget; SET button,
+    │                            flash-on-move
     ├── motor_debug.py        ─ "Motor Details…" dialog (per-card popup)
     ├── pv.py                 ─ PVEngine (pvaccess monitors) + caput_bg
     │                            (subprocess caput thread pool)
@@ -262,7 +262,8 @@ bl_gui/
    * builds tabs (`User Mode`, `Expert Mode`),
    * for each tab calls `_build_all_panels(tab_name)` which constructs
      all panels (Shutters, Beam, Presets, In/Out, Energy, Camera, Crop,
-     Cells, BPM/EPID, Shaker, Launchers, Displays, motor groups, …),
+     Cells, BPM/EPID, Shaker, Launchers, Displays, …). Motor panels are
+     not built in: each one comes from the layout's saved `_mcs` list,
    * `_load_layout()` reads the per-user override file, falling back to
      the bundled template,
    * (if `allow_edit`) enters edit mode after a 0 ms QTimer,
@@ -792,7 +793,9 @@ Every entry in the `+ Widget` menu goes through
 * **Preset** — a builder that owns the whole panel (creates it via
   `win._make_panel` and populates it fully). Every `_build_panel_*`
   method on `Win` is registered as a preset (Shutters, Machine info,
-  Energy, Camera, motor groups, Launchers, ALL STOP, …).
+  Energy, Camera, Launchers, ALL STOP, …). There are no motor-group
+  presets: a motor panel is defined only by its saved `_mcs` motor list
+  in the layout JSON, so no beamline's motors leak into another's.
 
 ### Registering a widget
 
@@ -887,7 +890,7 @@ the `caput` CLI for writes; pvaccess is monitor-only.
 | `32idb:…`         | B-station soft IOC, has motor `m5` for the 9th DCM channel; `rshtrA/B:Open.PROC` shutter triggers |
 | `32idbSoft:…`     | beamline soft IOC (`PLC1:C1`, `PLC1:oC2x`, `PLC1:oC3x` — valve PVs) |
 | `32idbTXM:mcs2:c1:m1..m15` | piezo controller — Zone Plate, Pinhole, Beamstop, Sample motors |
-| `32idbTXM:mcs:c2:m1/m2`    | Bertrand Lens motors |
+| `32idbTXM:mcs:c2:m1/m2`    | MCS controller 2 motors (no Bertrand lens exists — old panel key name only) |
 | `32idbTXM:nf:m2/m4`        | Nano Focus motors |
 | `32idbTXM:ens:c1:m1`       | Ensemble |
 | `32idQG:m1/m2`             | Queensgate piezo (V, H) |

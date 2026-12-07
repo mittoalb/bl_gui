@@ -9,7 +9,7 @@ from functools import partial
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from .motor import MC, GROUPS, _DEFAULT_TABS, _fs, _rb, _act, set_font_scale
+from .motor import MC, _DEFAULT_TABS, _fs, _rb, _act, set_font_scale
 from .pv import PVEngine, caput_bg
 from .pv_field import PVField, ValveField, ToggleField
 from . import theme as _theme_mod
@@ -917,20 +917,6 @@ class Win(QtWidgets.QMainWindow):
         "Shutters":       ("_build_panel_shutters",      560, 170),
         "Beam":           ("_build_panel_beam_info",     350,  90),
         "Presets":        ("_build_panel_presets",       200,  80),
-        "Condenser":      ("_build_panel_motor_groups",  596, 190),
-        "Zone Plate":     ("_build_panel_motor_groups",  364, 190),
-        "Phase Ring":     ("_build_panel_motor_groups",  364, 190),
-        "Detector":       ("_build_panel_motor_groups",  248, 190),
-        "Sample":         ("_build_panel_motor_groups",  248, 190),
-        "Pinhole":        ("_build_panel_motor_groups",  248, 190),
-        "Beamstop":       ("_build_panel_motor_groups",  248, 190),
-        "Diffuser":       ("_build_panel_motor_groups",  132, 190),
-        "Bertrand Lens":  ("_build_panel_motor_groups",  248, 190),
-        "Furnace":        ("_build_panel_motor_groups",  364, 190),
-        "Nano Focus":     ("_build_panel_motor_groups",  248, 190),
-        "Queensgate":     ("_build_panel_motor_groups",  248, 190),
-        "Ensemble":       ("_build_panel_motor_groups",  132, 190),
-        "Other":          ("_build_panel_motor_groups",  248, 190),
         "In / Out":       ("_build_panel_in_out",       1024,  70),
         "Energy":         ("_build_panel_energy",        380, 340),
         "Camera":         ("_build_panel_camera",        340, 180),
@@ -963,7 +949,6 @@ class Win(QtWidgets.QMainWindow):
         self._build_panel_shutters(tab_name)
         self._build_panel_beam_info(tab_name)
         self._build_panel_presets(tab_name)
-        self._build_panel_motor_groups(tab_name)
         self._build_panel_in_out(tab_name)
         self._build_panel_energy(tab_name)
         self._build_panel_camera(tab_name)
@@ -1046,21 +1031,6 @@ class Win(QtWidgets.QMainWindow):
         p.setLayout(pl); p.setGeometry(x, y, 200, 80)
         print(f"[PRESETS-BUILD] key={p.key!r} layout after setLayout: "
               f"{type(p.layout()).__name__ if p.layout() is not None else 'None'}")
-
-    def _build_panel_motor_groups(self, tab_name):
-        _st = self._build_state; GAP = _st['GAP']
-        # --- Motor groups ---
-        x, y = 0, 84 + GAP; COLS = 5; ci = 0
-        for gname, motors in GROUPS:
-            pw = len(motors) * 116 + 16; ph = 190
-            p, _ = self._make_panel(gname, pw, ph, tab_name)
-            ml = QtWidgets.QHBoxLayout(); ml.setContentsMargins(4, 20, 4, 4); ml.setSpacing(3)
-            for mlbl, mpv in motors:
-                mc = MC(mlbl, mpv); ml.addWidget(mc); self.mcs.append(mc)
-            p.setLayout(ml); p.setGeometry(x, y, pw, ph)
-            x += pw + GAP; ci += 1
-            if ci >= COLS: ci = 0; x = 0; y += ph + GAP
-        _st['x'] = x; _st['y'] = y; _st['ci'] = ci
 
     def _build_panel_in_out(self, tab_name):
         _st = self._build_state; y = _st['y']; GAP = _st['GAP']; ci = _st['ci']
@@ -2348,19 +2318,14 @@ class Win(QtWidgets.QMainWindow):
         # the + Widget menu (and the load path in Phase 3) can find
         # them via the same API third-party widgets use.
         #
-        # PANEL_PRESETS lists all 14 motor-group base names against
-        # the same _build_panel_motor_groups method (that builder
-        # builds every group in one pass). For the menu we dedupe by
-        # method name so users see one "Motor groups (TXM)" entry, not
-        # 14 that each build the full loop. Phase 3 will do per-group
-        # instantiation properly.
+        # Motor panels are not presets: their motors come only from the
+        # layout's saved "_mcs" (no built-in beamline motor lists).
         _seen_methods = set()
         # Friendlier label for method names that map from multiple
         # panel base titles — used only in the menu; the underlying
         # default_name (needed for load-path name-matching later)
         # keeps the first base title seen.
         _label_overrides = {
-            "_build_panel_motor_groups": "Motor groups (TXM defaults)",
             "_build_panel_beam_info":    "Machine info",
             "_build_panel_beam_status":  "Beam status",
             "_build_panel_ops_messages": "OPS messages",
@@ -2382,39 +2347,6 @@ class Win(QtWidgets.QMainWindow):
             def _builder(win, tab_name, _m=method):
                 return _m(tab_name)
             _wreg.register_preset(label, base_name, w, h, _builder)
-        # For motor groups, ALSO register a per-group preset for every
-        # group base name so the loader's name-match path finds a
-        # builder for "Zone Plate", "Phase Ring", "Bertrand Lens",
-        # etc. — not just "Condenser". Each per-group builder is
-        # idempotent (skips if the group's panel already exists on
-        # this tab), so calling it multiple times or after the full
-        # motor_groups builder produces no duplicates.
-        def _make_group_builder(gname, motors, pw):
-            def _b(win, tab_name):
-                if f"{gname}::{tab_name}" in win._panels:
-                    return
-                p, _ = win._make_panel(gname, pw, 190, tab_name)
-                ml = QtWidgets.QHBoxLayout()
-                ml.setContentsMargins(4, 20, 4, 4); ml.setSpacing(3)
-                for mlbl, mpv in motors:
-                    mc = MC(mlbl, mpv)
-                    ml.addWidget(mc); win.mcs.append(mc)
-                p.setLayout(ml)
-            return _b
-        for gname, motors in GROUPS:
-            pw = len(motors) * 116 + 16
-            _wreg.register_preset(
-                gname, gname, pw, 190,
-                _make_group_builder(gname, motors, pw))
-        # Condenser now has TWO registered presets: the full
-        # "Motor groups (TXM defaults)" (from the dedupe loop above,
-        # under default_name="Condenser") and the per-group Condenser
-        # (registered just now). register_preset overwrites on
-        # collision by menu label, and preset_for_base returns the
-        # last-registered entry with a matching default_name — so the
-        # loader's name-match uses the per-group idempotent builder
-        # while the menu keeps "Motor groups (TXM defaults)" as the
-        # dropdown entry for building all 14 at once.
 
     def _add_preset_from_registry(self, label):
         """Handler for + Widget → Presets ▸ <label>. Primes the
@@ -3340,11 +3272,21 @@ class Win(QtWidgets.QMainWindow):
                     if len(new_keys) == 1 and new_keys[0] != k:
                         self._rekey_panel(new_keys[0], k)
                     continue
-                new_p = Panel(base + " (copy)", k, canvas)
+                # A panel with no preset: rebuilt from its saved motor list
+                # (motor panels have no built-in presets). Saved titles are
+                # applied later; one equal to the base name isn't saved, so
+                # the base is the right default — a user duplicate "#N"
+                # keeps its historical "(copy)" default and look.
+                is_copy = "#" in k.split("::")[0]
+                new_p = Panel(base + " (copy)" if is_copy else base, k, canvas)
                 # Use the saved MC list to decide layout orientation + contents
                 mc_list = mcs_saved.get(k, [])
                 lay = QtWidgets.QHBoxLayout(new_p) if mc_list else QtWidgets.QVBoxLayout(new_p)
-                lay.setContentsMargins(6, 22, 6, 6); lay.setSpacing(3)
+                if mc_list and not is_copy:
+                    lay.setContentsMargins(4, 20, 4, 4)   # former motor-group look
+                else:
+                    lay.setContentsMargins(6, 22, 6, 6)
+                lay.setSpacing(3)
                 for md in mc_list:
                     mc = MC(md.get("label", ""), md.get("pv", ""))
                     mc._custom_label = bool(md.get("custom"))
@@ -3352,7 +3294,8 @@ class Win(QtWidgets.QMainWindow):
                     if saved_twv: mc.twv.setText(saved_twv)
                     lay.addWidget(mc)
                     self.mcs.append(mc)
-                lay.addStretch()
+                if is_copy or not mc_list:
+                    lay.addStretch()
                 if self.isVisible():
                     new_p.show()  # runtime — safe to show now
                 self._panels[k] = new_p

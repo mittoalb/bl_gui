@@ -199,7 +199,7 @@ bl_gui/
     ├── __init__.py
     ├── __main__.py               # python -m bl_gui entry
     ├── main_window.py            # Win class, main()
-    ├── motor.py                  # MC motor card + GROUPS
+    ├── motor.py                  # MC motor card
     ├── motor_debug.py            # Motor details dialog (all record fields)
     ├── widgets.py                # Panel, CfgButton, helpers
     ├── pv_field.py               # PVField, ValveField, ToggleField

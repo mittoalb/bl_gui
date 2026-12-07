@@ -377,27 +377,6 @@ class MC(QtWidgets.QFrame):
         dlg.show()
 
 
-# ── Motor groups ──────────────────────────────────────────────────────────
-
-GROUPS = [
-    ("Condenser",     [("X","32idbTXM:mcs2:c1:m1"),("Y","32idbTXM:mcs2:c1:m2"),("Z","32idbTXM:mcs2:c1:m3"),
-                       ("X-L","32idbTXM:mcs2:c1:m4"),("Y-L","32idbTXM:mcs2:c1:m5")]),
-    ("Zone Plate",    [("X","32idbTXM:mcs2:c1:m6"),("Y","32idbTXM:mcs2:c1:m7"),("Z","32idbTXM:mcs2:c1:m8")]),
-    ("Phase Ring",    [("X","32idbTXM:mcs2:c2:m1"),("Y","32idbTXM:mcs2:c2:m2"),("Z","32idbTXM:mcs2:c2:m3")]),
-    ("Detector",      [("X","32idbTXM:mcs2:c1:m9"),("Z","32idbTXM:mcs2:c1:m10")]),
-    ("Sample",        [("X","32idbTXM:mcs2:c1:m11"),("Z","32idbTXM:mcs2:c1:m12")]),
-    ("Pinhole",       [("X","32idbTXM:mcs2:c1:m13"),("Y","32idbTXM:mcs2:c1:m14")]),
-    ("Beamstop",      [("X","32idbTXM:mcs2:c1:m15"),("Y","32idbTXM:mcs2:c3:m1")]),
-    ("Diffuser",      [("X","32idbTXM:mcs2:c3:m2")]),
-    ("Bertrand Lens", [("X","32idbTXM:mcs:c2:m1"),("Y","32idbTXM:mcs:c2:m2")]),
-    ("Furnace",       [("X","32idbSoft:m3"),("Y","32idbSoft:m4"),("Z","32idbSoft:m5")]),
-    ("Nano Focus",    [("Y","32idbTXM:nf:m2"),("Z","32idbTXM:nf:m4")]),
-    ("Queensgate",    [("V","32idQG:m1"),("H","32idQG:m2")]),
-    ("Ensemble",      [("E","32idbTXM:ens:c1:m1")]),
-    ("Other",         [("Ring","32idbSoft:m1"),("m6","32idbSoft:m6")]),
-]
-
-
 _DEFAULT_TABS = ["User Mode", "Expert Mode"]
 
 
