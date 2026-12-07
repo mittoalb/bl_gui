@@ -181,6 +181,30 @@ class _TabCanvas(QtWidgets.QWidget):
     """
 
     _GUIDE_COLOR = QtGui.QColor("#e67e22")  # orange, matches edit chrome
+    # Free space kept right of / below the last panel in edit mode, so its
+    # resize corner stays reachable and it can be dragged larger.
+    EDIT_SLACK = 80
+
+    def fit_to_panels(self):
+        """Grow the canvas to cover every panel. Panels are placed at
+        absolute positions; without this, anything past the visible area
+        (e.g. once the edit-mode side docks open) was cut off with no way
+        to scroll to it."""
+        self._fit_pending = False
+        w = h = 0
+        editing = False
+        for ch in self.children():
+            if isinstance(ch, Panel) and not ch.isHidden():
+                g = ch.geometry()
+                w, h = max(w, g.right() + 1), max(h, g.bottom() + 1)
+                editing = editing or ch._edit
+        slack = self.EDIT_SLACK if editing else 2
+        self.setMinimumSize(w + slack, h + slack)
+
+    def schedule_fit(self):
+        if not getattr(self, "_fit_pending", False):
+            self._fit_pending = True
+            QtCore.QTimer.singleShot(0, self.fit_to_panels)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -844,8 +868,10 @@ class Win(QtWidgets.QMainWindow):
         pal = canvas.palette(); pal.setColor(QtGui.QPalette.Window, QtGui.QColor("#000000")); canvas.setPalette(pal)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        # Scrollbars appear only when the window is smaller than the panels
+        # (small screens, or the edit-mode docks taking width).
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
         scroll.setWidget(canvas)
         self.tab_widget.addTab(scroll, name); self._tab_canvases[name] = canvas
         return canvas
@@ -2851,6 +2877,9 @@ class Win(QtWidgets.QMainWindow):
             if on:
                 outl.refresh()
         self._sync_view_menu()
+        for canvas in self._tab_canvases.values():
+            if hasattr(canvas, "fit_to_panels"):
+                canvas.fit_to_panels()
         # Reflect current state on the toggle button without re-firing.
         btn = getattr(self, "edit_toggle_btn", None)
         if btn is not None and btn.isChecked() != on:

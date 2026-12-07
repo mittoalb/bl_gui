@@ -196,6 +196,21 @@ class Panel(QtWidgets.QFrame):
         super().resizeEvent(e)
         if self._overlay is not None:
             self._overlay.setGeometry(self.rect())
+        self._canvas_refit()
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        self._canvas_refit()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._canvas_refit()
+
+    def _canvas_refit(self):
+        # The tab canvas grows to cover every panel (scrollable).
+        parent = self.parentWidget()
+        if parent is not None and hasattr(parent, "schedule_fit"):
+            parent.schedule_fit()
 
     def _record_table_op(self, desc, before):
         from .table_layout import table_of
