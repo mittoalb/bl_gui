@@ -334,7 +334,9 @@ write atomic and survive a crash mid-save.
   "_pv_fields": {key: {field_id: pv | get_pvs_dict()}},
   "_custom_rows": {key: [row_cfg, ...]},
   "_io_labels": {fid: text},
-  "_shaker_sync": {"enabled": bool, "cycles": N}   # only when not the default
+  "_shaker_sync": {"enabled": bool, "cycles": N},  # only when not the default
+  "_cells": {key: {item_id: [row, col, rowspan, colspan]}}  # button grid cells
+                                                   # (only panels the user arranged)
 }
 ```
 
@@ -597,10 +599,17 @@ In edit mode:
   fire a caput / shell action. Right-click menus still work, and
   widgets flagged `_bl_gui_always_enabled` (web-view URL bar) stay live.
 * Drag a motor card to reorder it within its panel or drop it into any
-  other panel; drag a saved CfgButton to reorder it within its own
-  panel (grids keep their cells). An orange line marks the drop slot,
-  Esc cancels, and each move is undoable. A short click selects.
-  Pressing anywhere else on a panel moves the panel.
+  other panel (an orange line marks the slot).
+* Drag any button — a CfgButton, a plain button (QGMax, PyStream, …)
+  or a PV row that contains buttons (In/Out, valve, toggle) — onto any
+  grid cell of its own panel, including empty cells and one new row /
+  column past the edge (the panel grows to fit). The target cell is
+  outlined orange (red = blocked by a label / readback); dropping on a
+  movable item of the same size swaps them. Form / box panels turn into
+  an equivalent grid on the first button drag (`cell_layout.py`), and
+  positions are saved under `_cells` keyed by stable item ids.
+* Esc cancels a drag, every move is undoable, a short click selects,
+  and pressing anywhere else on a panel moves the panel.
 * Panels can be dragged and resized; geometry snaps to a 10 px grid
   and to sibling-panel edges (6 px tolerance). Hold **Shift** to
   bypass snapping for 1 px precision. Dashed orange lines appear
