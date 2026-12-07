@@ -3883,8 +3883,9 @@ class Win(QtWidgets.QMainWindow):
     # ── automatic image pixel size (32-ID TXM) ────────────────────────
     # Recomputed from mono energy, camera binning and Det Z with the TXM
     # optics-calculator formula (beamlines/bl32id/pixel_size.py) and
-    # written to 32id:TXMOptics:ImagePixelSize [nm], the PV shown in the
-    # Camera panel and recorded in the HDF attributes.
+    # written to 32id:TXMOptics:ImagePixelSize in MICRONS (the record's EGU
+    # and the unit the HDF attribute documents), the PV shown in the
+    # Camera panel and saved with every scan.
     _PIXEL_INPUTS = frozenset(("32ida:BraggERdbkAO", "32idbSP1:cam1:BinX_RBV",
                                "32idbSoft:m1.RBV"))
 
@@ -3910,16 +3911,17 @@ class Win(QtWidgets.QMainWindow):
         if not self._pixel_size_auto_enabled():
             return
         vals = self._pixel_inputs
-        px = _ps.effective_pixel_nm(vals.get(_ps.ENERGY_PV), vals.get(_ps.BINNING_PV),
+        px = _ps.effective_pixel_um(vals.get(_ps.ENERGY_PV), vals.get(_ps.BINNING_PV),
                                     vals.get(_ps.DISTANCE_PV))
         if px is None:
             return
-        txt = f"{px:.2f}"
+        txt = f"{px:.5f}"           # µm, 0.01 nm resolution
         if txt == getattr(self, "_pixel_last_written", None):
             return
         self._pixel_last_written = txt
         print(f"[PIXEL] E={vals.get(_ps.ENERGY_PV)} keV bin={vals.get(_ps.BINNING_PV)} "
-              f"DetZ={vals.get(_ps.DISTANCE_PV)} mm -> {_ps.PIXEL_SIZE_PV} = {txt} nm")
+              f"DetZ={vals.get(_ps.DISTANCE_PV)} mm -> {_ps.PIXEL_SIZE_PV} = {txt} um "
+              f"({px * 1000:.2f} nm)")
         caput_bg(_ps.PIXEL_SIZE_PV, txt)
 
     def closeEvent(self, event):
