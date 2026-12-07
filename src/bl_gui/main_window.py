@@ -17,6 +17,7 @@ from .theme import _IMG, _PANEL_SS, _PANEL_SS_EDIT, _SS
 from . import widget_registry as _wreg
 from .inspector import PropertyInspector
 from .outliner import PanelOutliner
+from . import cell_layout as _cells
 from .edit_drag import (EditModeGuard, mcs_in_order, mc_container,
                         layout_containing, slot_of, detach, insert_at)
 
@@ -236,6 +237,8 @@ class Win(QtWidgets.QMainWindow):
         # Panels whose motor list must be saved even when empty (a card
         # was moved out / deleted), so presets don't rebuild defaults.
         self._mc_touched: set = set()
+        # Panels whose buttons were placed on grid cells (saved as _cells).
+        self._cell_panels: set = set()
         self._edit_guard = EditModeGuard(self)
         # Shaker frequency follows the GUI exposure: freq = cycles / exposure.
         self._shaker_sync = dict(_SHAKER_SYNC_DEFAULT)
@@ -734,10 +737,18 @@ class Win(QtWidgets.QMainWindow):
                 if item is not None and item.widget() is not None:
                     doomed.append(item.widget())
         elif isinstance(lay, QtWidgets.QGridLayout) and lay.indexOf(field) >= 0:
-            row, col, _, _ = lay.getItemPosition(lay.indexOf(field))
-            label_item = lay.itemAtPosition(row, 0) if col > 0 else None
-            if label_item is not None and isinstance(label_item.widget(), QtWidgets.QLabel):
-                doomed.append(label_item.widget())
+            # A grid built by cell placement tags each field's label
+            # ("l:<field_id>"); fields may have been moved away from their
+            # label, so trust the tag over the position.
+            tagged = [w for w in p.findChildren(QtWidgets.QLabel)
+                      if w.property("_bl_cell_id") == f"l:{field_id}"]
+            if tagged:
+                doomed.extend(tagged)
+            elif p.key not in self._cell_panels:
+                row, col, _, _ = lay.getItemPosition(lay.indexOf(field))
+                label_item = lay.itemAtPosition(row, 0) if col > 0 else None
+                if label_item is not None and isinstance(label_item.widget(), QtWidgets.QLabel):
+                    doomed.append(label_item.widget())
             doomed.append(field)
         else:
             parent = field.parentWidget()
@@ -1034,7 +1045,7 @@ class Win(QtWidgets.QMainWindow):
             p.custom_buttons.append(b)
         p.setLayout(pl); p.setGeometry(x, y, 200, 80)
         print(f"[PRESETS-BUILD] key={p.key!r} layout after setLayout: "
-              f"{type(p.layout()).__name__ if p.layout() else 'None'}")
+              f"{type(p.layout()).__name__ if p.layout() is not None else 'None'}")
 
     def _build_panel_motor_groups(self, tab_name):
         _st = self._build_state; GAP = _st['GAP']
@@ -1086,6 +1097,7 @@ class Win(QtWidgets.QMainWindow):
             slot[fid] = pf
         # A convenience launcher button (non-PV). Keep as plain button.
         bp = QtWidgets.QPushButton("PyStream"); bp.setFixedSize(90, 28)
+        bp.setProperty("_bl_gui_id", "pystream")
         bp.setStyleSheet("background:#27ae60;color:#fff;font-weight:bold;font-size:10pt;border-radius:3px;")
         bp.clicked.connect(self._launch_pystream)
         iol.addWidget(bp, 0, len(inout_rows), 2, 1)
@@ -1093,6 +1105,7 @@ class Win(QtWidgets.QMainWindow):
         # pystream's background watcher picks up. The button polls the
         # response file to show live running/idle state.
         qgmax_btn = QtWidgets.QPushButton("QGMax")
+        qgmax_btn.setProperty("_bl_gui_id", "qgmax")   # text changes while running
         qgmax_btn.setFixedSize(90, 28)
         qgmax_btn.clicked.connect(self._trigger_qgmax)
         iol.addWidget(qgmax_btn, 0, len(inout_rows) + 1, 2, 1)
@@ -1112,6 +1125,7 @@ class Win(QtWidgets.QMainWindow):
         # nudges QG V away from a central bright spot when in Nano mode.
         # Independent of tomoscan / XANES / QGMax. Purely self-contained.
         harm_btn = QtWidgets.QPushButton("Harmonic Correction")
+        harm_btn.setProperty("_bl_gui_id", "harmonic")  # text changes when ON
         harm_btn.setCheckable(True)
         harm_btn.setFixedSize(160, 28)
         harm_btn.toggled.connect(self._on_harmonic_toggled)
@@ -1814,9 +1828,10 @@ class Win(QtWidgets.QMainWindow):
             d = getattr(self, name, None)
             if d is not None and old_key in d:
                 d[new_key] = d.pop(old_key)
-        if old_key in self._mc_touched:
-            self._mc_touched.discard(old_key)
-            self._mc_touched.add(new_key)
+        for touched in (self._mc_touched, self._cell_panels):
+            if old_key in touched:
+                touched.discard(old_key)
+                touched.add(new_key)
         if getattr(self, "_selected_panel_key", None) == old_key:
             self._selected_panel_key = new_key
 
@@ -1865,6 +1880,10 @@ class Win(QtWidgets.QMainWindow):
         rows = self._custom_rows.get(panel_key)
         if rows:
             snap["custom_rows"] = json.loads(json.dumps(rows))
+        if panel_key in self._cell_panels:
+            c = _cells.cells_snapshot(p)
+            if c:
+                snap["cells"] = c
         return snap
 
     def _restore_panel(self, snapshot: dict):
@@ -1985,6 +2004,8 @@ class Win(QtWidgets.QMainWindow):
             if not hasattr(self, "_plugin_widgets"):
                 self._plugin_widgets = {}
             self._plugin_widgets[new_key] = plugin_kind
+        if snapshot.get("cells") and _cells.apply_cells(p, snapshot["cells"]):
+            self._cell_panels.add(new_key)
         # Subscribe the restored panel's PVs — _start_monitors only ran
         # once at startup, so without this a pasted / undo-restored
         # panel would show no live values.
@@ -2041,6 +2062,7 @@ class Win(QtWidgets.QMainWindow):
             getattr(self, "_plugin_widgets", {}).pop(panel_key, None)
             getattr(self, "_deleted_buttons", {}).pop(panel_key, None)
             self._mc_touched.discard(panel_key)
+            self._cell_panels.discard(panel_key)
             # Drop any In/Out row-label references that live inside this panel;
             # otherwise the C++ QLabels get destroyed with the panel while
             # self._io_labels keeps dangling PyQt wrappers, and the next
@@ -3038,10 +3060,18 @@ class Win(QtWidgets.QMainWindow):
         # is equivalent to empty — pure noise reduction.
         if self._shaker_sync != _SHAKER_SYNC_DEFAULT:
             data["_shaker_sync"] = dict(self._shaker_sync)
+        # Grid-cell positions of buttons, for panels where the user placed
+        # them (see cell_layout).
+        data["_cells"] = {}
+        for k in sorted(self._cell_panels):
+            p = self._panels.get(k)
+            c = _cells.cells_snapshot(p) if p is not None else None
+            if c:
+                data["_cells"][k] = c
         _EMPTY_SKIP = ("_styles", "_custom_rows", "_deleted_fields", "_io_labels",
                        "_buttons", "_mcs", "_tab_map", "_titles",
                        "_title_fonts", "_deleted_buttons",
-                       "_plugin_widgets", "_pv_fields")
+                       "_plugin_widgets", "_pv_fields", "_cells")
         for k in _EMPTY_SKIP:
             v = data.get(k)
             if isinstance(v, (dict, list)) and not v:
@@ -3401,7 +3431,7 @@ class Win(QtWidgets.QMainWindow):
                           f"{len(btn_list)} entries: "
                           f"{[b.get('label') for b in btn_list]}")
                     print(f"[BTNS] {panel_key!r}: BEFORE WIPE "
-                          f"layout={type(p.layout()).__name__ if p.layout() else 'None'} "
+                          f"layout={type(p.layout()).__name__ if p.layout() is not None else 'None'} "
                           f"custom_buttons={len(p.custom_buttons)}")
                 # Wipe existing p.custom_buttons — deleteLater without
                 # setParent(None) so we don't accidentally detach the
@@ -3411,11 +3441,19 @@ class Win(QtWidgets.QMainWindow):
                 # side-effect was nulling the layout. Keeping the
                 # simple deleteLater path.
                 for existing in list(p.custom_buttons):
+                    # Take it out of its layout now: deleteLater alone
+                    # left it occupying its grid cell / box slot until the
+                    # event loop ran, so the rebuilt buttons overlapped it
+                    # (and grid-cell placement saw phantom occupants).
+                    lay_b = layout_containing(p.layout(), existing)
+                    if lay_b is not None:
+                        lay_b.removeWidget(existing)
+                    existing.hide()
                     existing.deleteLater()
                 p.custom_buttons.clear()
                 if "Presets" in panel_key:
                     print(f"[BTNS] {panel_key!r}: AFTER WIPE "
-                          f"layout={type(p.layout()).__name__ if p.layout() else 'None'}")
+                          f"layout={type(p.layout()).__name__ if p.layout() is not None else 'None'}")
                 cols = grid_cols_override.get(panel_key,
                                               getattr(p, "_grid_cols", None))
                 defaults = getattr(p, "_cfg_btn_defaults", None)
@@ -3450,7 +3488,7 @@ class Win(QtWidgets.QMainWindow):
                     print(f"[BTNS] {panel_key!r}: merged={len(merged)} "
                           f"labels={[b.get('label') for b in merged]}")
                     print(f"[BTNS] {panel_key!r}: panel layout is "
-                          f"{type(p.layout()).__name__ if p.layout() else 'None'}, "
+                          f"{type(p.layout()).__name__ if p.layout() is not None else 'None'}, "
                           f"panel geom={p.geometry()!r}, "
                           f"panel visible={p.isVisible()}")
                 # If the panel has no layout at this point (preset
@@ -3494,7 +3532,7 @@ class Win(QtWidgets.QMainWindow):
                     lay = p.layout()
                     if isinstance(lay, QtWidgets.QGridLayout) and cols:
                         lay.addWidget(btn, idx // cols, idx % cols)
-                    elif lay:
+                    elif lay is not None:   # an empty QLayout is falsy (len == 0)
                         lay.addWidget(btn)
                     else:
                         btn.move(10, 30)
@@ -3606,6 +3644,18 @@ class Win(QtWidgets.QMainWindow):
                         f.pv = saved.strip()
                     elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
                         f.set_pvs_dict(saved)
+            # Grid-cell button positions — last, once every row / button /
+            # custom row of the panel exists.
+            self._cell_panels = set()
+            for panel_key, cell_map in (data.get("_cells") or {}).items():
+                p = self._panels.get(panel_key)
+                if p is None:
+                    continue
+                try:
+                    if _cells.apply_cells(p, cell_map):
+                        self._cell_panels.add(panel_key)
+                except Exception as ex:  # noqa: BLE001
+                    print(f"[LOAD] cell layout for {panel_key!r} failed: {ex}")
             # Restore renamed In/Out panel header labels (all tabs at once).
             io_labels_saved = data.get("_io_labels", {})
             for fid, text in io_labels_saved.items():

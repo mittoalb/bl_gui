@@ -173,7 +173,10 @@ class Panel(QtWidgets.QFrame):
             btn = CfgButton(dlg.label, dlg.atype, dlg.aval, parent=self)
             btn.set_edit_mode(self._edit)
             lay = self.layout()
-            if lay:
+            if isinstance(lay, QtWidgets.QGridLayout):
+                from .cell_layout import add_in_free_cell
+                add_in_free_cell(lay, btn, getattr(self, "_grid_cols", None))
+            elif lay is not None:   # an empty QLayout is falsy (len == 0)
                 lay.addWidget(btn)
             else:
                 btn.move(10, 30)
@@ -385,7 +388,8 @@ class Panel(QtWidgets.QFrame):
 
     def set_drop_hint(self, hint):
         """Drag feedback from edit_drag: ("line", x1, y1, x2, y2),
-        ("panel",) to outline the whole panel, or None."""
+        ("rect", x, y, w, h, ok) for a target grid cell, ("panel",) to
+        outline the whole panel, or None."""
         if hint != self._drop_hint:
             self._drop_hint = hint
             self.update()
@@ -403,6 +407,14 @@ class Panel(QtWidgets.QFrame):
                 p.setPen(QtGui.QPen(QtGui.QColor("#f39c12"), 3))
                 if self._drop_hint[0] == "line":
                     p.drawLine(*self._drop_hint[1:])
+                elif self._drop_hint[0] == "rect":
+                    # Target grid cell: orange = drop OK, red = blocked.
+                    _k, x, y, w, h, ok = self._drop_hint
+                    colour = QtGui.QColor("#f39c12" if ok else "#e74c3c")
+                    p.setPen(QtGui.QPen(colour, 3, QtCore.Qt.DashLine))
+                    fill = QtGui.QColor(colour); fill.setAlpha(50)
+                    p.setBrush(fill)
+                    p.drawRect(x, y, w, h)
                 else:
                     p.drawRect(self.rect().adjusted(2, 2, -3, -3))
             p.end()
@@ -857,7 +869,11 @@ def _duplicate_widget(widget, canvas):
                         widget._bg, widget._fg, widget._font_size, parent)
         new.set_edit_mode(True)
         lay = parent.layout() if parent else None
-        if lay: lay.addWidget(new)
+        if isinstance(lay, QtWidgets.QGridLayout):
+            from .cell_layout import add_in_free_cell
+            add_in_free_cell(lay, new, getattr(parent, "_grid_cols", None))
+        elif lay is not None:   # an empty QLayout is falsy (len == 0)
+            lay.addWidget(new)
         new.show()
         if hasattr(parent, 'custom_buttons'): parent.custom_buttons.append(new)
     elif isinstance(widget, MC):
@@ -865,7 +881,7 @@ def _duplicate_widget(widget, canvas):
         new = MC(widget._label + " (copy)", widget.pv)
         if parent:
             lay = parent.layout()
-            if lay: lay.addWidget(new)
+            if lay is not None: lay.addWidget(new)
             new.show()
         win = widget.window()
         if hasattr(win, 'mcs'):

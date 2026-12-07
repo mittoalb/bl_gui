@@ -8,11 +8,14 @@ CfgButton starts a drag; a press anywhere else in a panel is forwarded
 to the Panel's own move/resize handling. Right clicks pass through so
 the edit context menus keep working.
 
-Motor cards can be dropped into any panel; buttons only reorder within
-their own panel. Items always snap into the panel's existing layout.
+Motor cards can be dropped into any panel and snap into its layout.
+Buttons — any top-level panel item that is or contains a button — are
+placed on a grid cell of their own panel (see cell_layout); a form / box
+panel becomes an equivalent grid the first time a button is dragged.
 """
 from PyQt5 import QtCore, QtWidgets
 
+from . import cell_layout as cells
 from .motor import MC
 
 
@@ -229,48 +232,6 @@ def move_mc(win, mc, target, k):
                 touched.add(p.key)
 
 
-# ── buttons ─────────────────────────────────────────────────────────────
-
-def _button_group(panel, btn):
-    """(layout, saved buttons sharing btn's layout, in on-screen order)."""
-    lay = layout_containing(panel.layout(), btn)
-    group = [b for b in panel.custom_buttons
-             if layout_containing(panel.layout(), b) is lay]
-    if isinstance(lay, QtWidgets.QGridLayout):
-        group.sort(key=lambda b: lay.getItemPosition(lay.indexOf(b))[:2])
-    elif lay is not None:
-        group.sort(key=lambda b: slot_of(lay, b))
-    return lay, group
-
-
-def apply_button_order(panel, order):
-    """Rearrange `order` (buttons sharing one layout) into the slots they
-    currently occupy, and mirror the order into panel.custom_buttons so
-    the layout save/restore keeps it. Returns False if unsupported."""
-    if not order:
-        return False
-    lay = layout_containing(panel.layout(), order[0])
-    if isinstance(lay, QtWidgets.QGridLayout):
-        cells = sorted(lay.getItemPosition(lay.indexOf(b))[:2] for b in order)
-        for b in order:
-            lay.removeWidget(b)
-        for b, (r, c) in zip(order, cells):
-            lay.addWidget(b, r, c)
-    elif isinstance(lay, QtWidgets.QBoxLayout):
-        slots = sorted(lay.indexOf(b) for b in order)
-        for b in order:
-            lay.removeWidget(b)
-        for b, i in zip(order, slots):
-            lay.insertWidget(i, b)
-    else:
-        return False
-    ids = {id(b) for b in order}
-    seq = iter(order)
-    panel.custom_buttons = [next(seq) if id(b) in ids else b
-                            for b in panel.custom_buttons]
-    return True
-
-
 # ── the guard ───────────────────────────────────────────────────────────
 
 _MOUSE = (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonRelease,
@@ -351,15 +312,12 @@ class EditModeGuard(QtCore.QObject):
 
     @staticmethod
     def _draggable(obj, panel):
-        from .widgets import CfgButton
         w = obj
         while w is not None and w is not panel:
             if isinstance(w, MC):
                 return w
-            if isinstance(w, CfgButton):
-                return w if any(b is w for b in panel.custom_buttons) else None
             w = w.parentWidget()
-        return None
+        return cells.movable_item(panel, obj)
 
     @staticmethod
     def _mapped(ev, w):
@@ -409,6 +367,10 @@ class EditModeGuard(QtCore.QObject):
             self.win._select_panel(self._panel.key)
 
     def _start_drag(self):
+        if not isinstance(self._item, MC):
+            # Buttons are placed on grid cells: make sure the panel has a
+            # grid (form / box layouts convert to an equivalent one).
+            cells.convert_to_grid(self._panel)
         self._dragging = True
         ghost = QtWidgets.QLabel(self.win)
         ghost.setPixmap(self._item.grab())
@@ -438,19 +400,33 @@ class EditModeGuard(QtCore.QObject):
         target = self._target_panel(gpos)
         if target is None:
             return None
-        if isinstance(self._item, MC):
-            lay = _find_mc_container(target, exclude=self._item)
-            items = _mc_siblings(target, lay, self._item) if lay is not None else []
-        else:
-            if target is not self._panel:
-                return None
-            lay, group = _button_group(target, self._item)
-            items = [b for b in group if b is not self._item]
+        lay = _find_mc_container(target, exclude=self._item)
+        items = _mc_siblings(target, lay, self._item) if lay is not None else []
         return target, items, lay, _drop_index(target, lay, items, gpos)
+
+    def _cell_plan(self, gpos):
+        """(grid, (row, col), plan) for a button drag, or None when the
+        cursor is outside the item's own panel."""
+        panel = self._panel
+        # The panel itself, plus one item-size beyond its right / bottom
+        # edge so a new row / column can be targeted on a full panel
+        # (the panel grows to fit on drop).
+        local = panel.mapFromGlobal(gpos)
+        zone = panel.rect().adjusted(0, 0, self._item.width(), self._item.height())
+        if not zone.contains(local):
+            return None
+        grid = panel.layout()
+        if not isinstance(grid, QtWidgets.QGridLayout):
+            return None
+        r, c = cells.cell_at(grid, gpos)
+        return grid, (r, c), cells.plan_move(self._panel, grid, self._item, r, c)
 
     def _track(self, gpos):
         if self._ghost is not None:
             self._ghost.move(self.win.mapFromGlobal(gpos) - self._grab)
+        if not isinstance(self._item, MC):
+            self._track_cell(gpos)
+            return
         plan = self._plan(gpos)
         hint_panel = plan[0] if plan else None
         if self._hint_panel is not None and self._hint_panel is not hint_panel:
@@ -460,35 +436,83 @@ class EditModeGuard(QtCore.QObject):
             target, items, lay, k = plan
             target.set_drop_hint(_hint_for(target, lay, items, k))
 
+    def _track_cell(self, gpos):
+        panel = self._panel
+        cp = self._cell_plan(gpos)
+        if cp is None:
+            panel.set_drop_hint(None)
+            self._hint_panel = None
+            return
+        grid, (r, c), plan = cp
+        pos = cells.position_of(grid, self._item)
+        if pos is None:
+            panel.set_drop_hint(None)
+            return
+        _r0, _c0, rs, cs = pos
+        rect = cells.cell_rect(panel, grid, r, c, rs, cs, self._item.size())
+        ok = plan[0] in ("move", "swap", "noop")
+        panel.set_drop_hint(("rect", rect.x(), rect.y(), rect.width(),
+                             rect.height(), ok))
+        self._hint_panel = panel
+
     def _drop(self, gpos):
+        if not isinstance(self._item, MC):
+            self._drop_cell(gpos)
+            return
         plan = self._plan(gpos)
         if plan is None:
-            if not isinstance(self._item, MC):
-                QtWidgets.QToolTip.showText(
-                    gpos, "Buttons can only be reordered within their own panel.")
             return
         target, items, lay, k = plan
         win = self.win
-        if isinstance(self._item, MC):
-            mc, src = self._item, self._panel
-            old_k = mc_index(src, mc)
-            if target is src and k == old_k:
-                return
-            move_mc(win, mc, target, k)
-            if hasattr(win, "_record_op"):
-                win._record_op(f"Move motor {mc._label!r}",
-                               lambda: move_mc(win, mc, src, old_k),
-                               lambda: move_mc(win, mc, target, k))
+        mc, src = self._item, self._panel
+        old_k = mc_index(src, mc)
+        if target is src and k == old_k:
             return
-        btn, panel = self._item, self._panel
-        _, before = _button_group(panel, btn)
-        after = items[:k] + [btn] + items[k:]
-        if after == before or not apply_button_order(panel, after):
-            return
+        move_mc(win, mc, target, k)
         if hasattr(win, "_record_op"):
-            win._record_op(f"Reorder button {btn.text()!r}",
-                           lambda: apply_button_order(panel, before),
-                           lambda: apply_button_order(panel, after))
+            win._record_op(f"Move motor {mc._label!r}",
+                           lambda: move_mc(win, mc, src, old_k),
+                           lambda: move_mc(win, mc, target, k))
+
+    def _drop_cell(self, gpos):
+        cp = self._cell_plan(gpos)
+        if cp is None:
+            QtWidgets.QToolTip.showText(
+                gpos, "Buttons can only be placed inside their own panel.")
+            return
+        grid, (r, c), plan = cp
+        if plan[0] == "noop":
+            return
+        if plan[0] == "blocked":
+            QtWidgets.QToolTip.showText(gpos, f"Can't drop here: {plan[1]}.")
+            return
+        w, panel, win = self._item, self._panel, self.win
+        old = cells.position_of(grid, w)
+        _r0, _c0, rs, cs = old
+        new = (r, c, rs, cs)
+        other = plan[1] if plan[0] == "swap" else None
+        other_old = cells.position_of(grid, other) if other is not None else None
+
+        def apply_new():
+            if other is not None:
+                cells.set_position(grid, other, *old)
+            cells.set_position(grid, w, *new)
+
+        def apply_old():
+            cells.set_position(grid, w, *old)
+            if other is not None:
+                cells.set_position(grid, other, *other_old)
+
+        apply_new()
+        cells.grow_to_fit(panel)
+        touched = getattr(win, "_cell_panels", None)
+        if touched is not None:
+            touched.add(panel.key)
+        if hasattr(win, "_record_op"):
+            label = w.text() if isinstance(w, QtWidgets.QAbstractButton) \
+                else (getattr(w, "field_id", None) or type(w).__name__)
+            win._record_op(f"Move {label!r} to cell ({r}, {c})",
+                           apply_old, apply_new)
 
     def _clear_feedback(self):
         if self._ghost is not None:
