@@ -336,8 +336,9 @@ write atomic and survive a crash mid-save.
   "_custom_rows": {key: [row_cfg, ...]},
   "_io_labels": {fid: text},
   "_shaker_sync": {"enabled": bool, "cycles": N},  # only when not the default
-  "_cells": {key: {item_id: [row, col, rowspan, colspan]}}  # button grid cells
-                                                   # (only panels the user arranged)
+  "_tables": {key: {"cols": [fractions], "rows": [fractions],
+                    "items": {item_id: [row, col, rowspan, colspan]}}}
+                                                   # user-drawn tables only
 }
 ```
 
@@ -601,16 +602,19 @@ In edit mode:
   widgets flagged `_bl_gui_always_enabled` (web-view URL bar) stay live.
 * Drag a motor card to reorder it within its panel or drop it into any
   other panel (an orange line marks the slot).
-* Drag any button — a CfgButton, a plain button (QGMax, PyStream, …)
-  or a PV row that contains buttons (In/Out, valve, toggle) — onto any
-  grid cell of its own panel, including empty cells and one new row /
-  column past the edge (the panel grows to fit). A free target cell is
-  outlined orange. Dropping onto another item inserts the button next to
-  the edge of that item the cursor is nearest (orange line): left /
-  right shifts the row along, top / bottom inserts a new row and moves
-  everything below down. Form / box panels turn into
-  an equivalent grid on the first button drag (`cell_layout.py`), and
-  positions are saved under `_cells` keyed by stable item ids.
+* Buttons are placed in a table you draw: right-click a panel → **Draw
+  Table**. It starts from the panel's current look (nothing moves) and
+  shows dashed lines. Drag a line to move it; drag it onto the table
+  border or onto its neighbour to delete it (refused if two items would
+  share a cell); right-click → **Add Column / Row Line Here** to draw a
+  new one. Drag any button (CfgButton, plain button like QGMax, or a PV
+  row containing buttons) into a cell: empty cell = move, occupied cell
+  = swap. Drag the orange corner handle to span neighbouring empty
+  cells. Lines are fractions of the panel, so the table scales when the
+  panel is resized. **Remove Table** returns to a plain grid (the
+  panel's own layout comes back on the next load). Panels without a
+  table don't move their buttons. Implementation: `table_layout.py`
+  (TableLayout), ids / form→grid conversion in `cell_layout.py`.
 * Esc cancels a drag, every move is undoable, a short click selects,
   and pressing anywhere else on a panel moves the panel.
 * Panels can be dragged and resized; geometry snaps to a 10 px grid

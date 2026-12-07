@@ -10,14 +10,16 @@ the edit context menus keep working.
 
 Motor cards can be dropped into any panel and snap into its layout.
 Buttons — any top-level panel item that is or contains a button — are
-placed on a grid cell of their own panel, shifting neighbours aside when
-dropped onto another item (see cell_layout); a form / box panel becomes
-an equivalent grid the first time a button is dragged.
+placed in the cells of a table the user draws on the panel (see
+table_layout): drop on an empty cell to move there, on an occupied cell
+to swap, and drag the orange corner handle to span several cells.
+Panels without a drawn table don't move their buttons.
 """
 from PyQt5 import QtCore, QtWidgets
 
 from . import cell_layout as cells
 from .motor import MC
+from .table_layout import table_of
 
 
 def enclosing_panel(w):
@@ -279,7 +281,17 @@ class EditModeGuard(QtCore.QObject):
         if not obj.isWidgetType() or obj.window() is not self.win:
             return False
         panel = enclosing_panel(obj)
-        if panel is None or obj is panel or self._always_enabled(obj, panel):
+        if panel is None or self._always_enabled(obj, panel):
+            return False
+        if (t == QtCore.QEvent.MouseButtonPress
+                and ev.button() == QtCore.Qt.LeftButton):
+            grip = self._span_grip(panel, ev.globalPos())
+            if grip is not None:            # orange corner handle of an item
+                self._panel, self._item, self._mode = panel, grip, "span"
+                self._span_before = table_of(panel).state()
+                self._span_new = None
+                return True
+        if obj is panel:
             return False
         if t in _BLOCK:
             return True
@@ -321,6 +333,25 @@ class EditModeGuard(QtCore.QObject):
         return cells.movable_item(panel, obj)
 
     @staticmethod
+    def _span_grip(panel, gpos):
+        """Movable item whose corner handle (drawn by the table overlay)
+        is under `gpos`, or None."""
+        table = table_of(panel)
+        if table is None or not panel._edit:
+            return None
+        pt = panel.mapFromGlobal(gpos)
+        h = 11
+        for i in range(table.count()):
+            w = table.itemAt(i).widget()
+            if w is None or w.isHidden() or not cells.is_movable(panel, w):
+                continue
+            cell = table.cell_rect(*table.getItemPosition(i))
+            if cell.right() - h <= pt.x() <= cell.right() + 2 and \
+                    cell.bottom() - h <= pt.y() <= cell.bottom() + 2:
+                return w
+        return None
+
+    @staticmethod
     def _mapped(ev, w):
         return type(ev)(ev.type(), w.mapFromGlobal(ev.globalPos()),
                         ev.globalPos(), ev.button(), ev.buttons(),
@@ -338,10 +369,28 @@ class EditModeGuard(QtCore.QObject):
                 self._panel.mouseReleaseEvent(self._mapped(ev, self._panel))
                 self._reset()
                 return True
+            if self._mode == "span":
+                if t == QtCore.QEvent.MouseMove:
+                    self._track_span(ev.globalPos())
+                elif ev.button() == QtCore.Qt.LeftButton:
+                    self._finish_span()
+                    self._reset()
+                return True
+            if self._mode == "blocked":
+                if t == QtCore.QEvent.MouseButtonRelease:
+                    self._reset()
+                return True
             # item
             if t == QtCore.QEvent.MouseMove:
                 if not self._dragging and (ev.globalPos() - self._press).manhattanLength() \
                         >= QtWidgets.QApplication.startDragDistance():
+                    if not isinstance(self._item, MC) and table_of(self._panel) is None:
+                        QtWidgets.QToolTip.showText(
+                            ev.globalPos(),
+                            "To place buttons, right-click the panel → "
+                            "Draw Table, then drag buttons into its cells.")
+                        self._mode = "blocked"
+                        return True
                     self._start_drag()
                 if self._dragging:
                     self._track(ev.globalPos())
@@ -368,10 +417,6 @@ class EditModeGuard(QtCore.QObject):
             self.win._select_panel(self._panel.key)
 
     def _start_drag(self):
-        if not isinstance(self._item, MC):
-            # Buttons are placed on grid cells: make sure the panel has a
-            # grid (form / box layouts convert to an equivalent one).
-            cells.convert_to_grid(self._panel)
         self._dragging = True
         ghost = QtWidgets.QLabel(self.win)
         ghost.setPixmap(self._item.grab())
@@ -406,20 +451,34 @@ class EditModeGuard(QtCore.QObject):
         return target, items, lay, _drop_index(target, lay, items, gpos)
 
     def _cell_plan(self, gpos):
-        """(grid, plan) for a button drag, or None when the cursor is
-        outside the item's own panel (see cell_layout.plan_drop)."""
-        panel = self._panel
-        # The panel itself, plus one item-size beyond its right / bottom
-        # edge so a new row / column can be targeted on a full panel
-        # (the panel grows to fit on drop).
-        local = panel.mapFromGlobal(gpos)
-        zone = panel.rect().adjusted(0, 0, self._item.width(), self._item.height())
-        if not zone.contains(local):
+        """For a button drag in a table panel: (table, plan) or None when
+        the cursor isn't over the table. plan = ("move", (r, c, rs, cs))
+        | ("swap", other_widget) | ("noop",)."""
+        panel, w = self._panel, self._item
+        table = table_of(panel)
+        if table is None:
             return None
-        grid = panel.layout()
-        if not isinstance(grid, QtWidgets.QGridLayout):
+        cell = table.cell_at(panel.mapFromGlobal(gpos))
+        if cell is None:
             return None
-        return grid, cells.plan_drop(panel, grid, self._item, gpos)
+        r, c = cell
+        old = table.position(w)
+        if old is None:
+            return None
+        if (r, c) == old[:2]:
+            return table, ("noop",)
+        occ = table.occupant(r, c, exclude=w)
+        if occ is not None and occ[0].widget() is not None:
+            return table, ("swap", occ[0].widget())
+        if occ is not None:
+            return None
+        # Free anchor: keep as much of the item's span as fits.
+        _r0, _c0, rs, cs = old
+        for nrs in range(rs, 0, -1):
+            for ncs in range(cs, 0, -1):
+                if table.free(r, c, nrs, ncs, exclude=w):
+                    return table, ("move", (r, c, nrs, ncs))
+        return None
 
     def _track(self, gpos):
         if self._ghost is not None:
@@ -438,23 +497,51 @@ class EditModeGuard(QtCore.QObject):
 
     def _track_cell(self, gpos):
         panel = self._panel
-        cp = self._cell_plan(gpos)
         self._hint_panel = panel
-        if cp is None:
-            panel.set_drop_hint(None)
+        cp = self._cell_plan(gpos)
+        if cp is None or cp[1][0] == "noop":
+            panel.set_table_hints([])
             return
-        grid, plan = cp
-        kind = plan["kind"]
-        if kind == "insert":
-            # Orange line where the button goes; neighbours shift aside.
-            panel.set_drop_hint(("line",) + tuple(plan["line"]))
-        elif kind == "move":
-            r, c, rs, cs = plan["pos"][self._item]
-            rect = cells.cell_rect(panel, grid, r, c, rs, cs, self._item.size())
-            panel.set_drop_hint(("rect", rect.x(), rect.y(), rect.width(),
-                                 rect.height(), True))
-        else:
-            panel.set_drop_hint(None)
+        table, plan = cp
+        if plan[0] == "move":
+            panel.set_table_hints([(table.cell_rect(*plan[1]), "#f39c12")])
+        else:   # swap: target cells orange, where the other item goes blue
+            other = plan[1]
+            panel.set_table_hints([
+                (table.cell_rect(*table.position(other)), "#f39c12"),
+                (table.cell_rect(*table.position(self._item)), "#3498db")])
+
+    def _track_span(self, gpos):
+        panel, w = self._panel, self._item
+        table = table_of(panel)
+        self._hint_panel = panel
+        if table is None or table.position(w) is None:
+            return
+        r, c, _rs, _cs = table.position(w)
+        cr, cc = table.cell_at(panel.mapFromGlobal(gpos), clamp=True)
+        rs, cs = max(1, cr - r + 1), max(1, cc - c + 1)
+        if table.free(r, c, rs, cs, exclude=w):
+            self._span_new = (r, c, rs, cs)
+        if self._span_new is not None:
+            panel.set_table_hints([(table.cell_rect(*self._span_new), "#f39c12")])
+
+    def _finish_span(self):
+        panel, w = self._panel, self._item
+        table = table_of(panel)
+        new = getattr(self, "_span_new", None)
+        panel.set_table_hints([])
+        if table is None or new is None or table.position(w) == new:
+            return
+        table.set_position(w, *new)
+        panel.table_changed()
+        panel._record_table_op(f"Span {self._label(w)!r} over {new[2]}×{new[3]} cells",
+                               self._span_before)
+
+    @staticmethod
+    def _label(w):
+        if isinstance(w, QtWidgets.QAbstractButton) and w.text():
+            return w.text()
+        return getattr(w, "field_id", None) or type(w).__name__
 
     def _drop(self, gpos):
         if not isinstance(self._item, MC):
@@ -476,38 +563,28 @@ class EditModeGuard(QtCore.QObject):
                            lambda: move_mc(win, mc, target, k))
 
     def _drop_cell(self, gpos):
+        panel, w = self._panel, self._item
+        panel.set_table_hints([])
         cp = self._cell_plan(gpos)
         if cp is None:
             QtWidgets.QToolTip.showText(
-                gpos, "Buttons can only be placed inside their own panel.")
+                gpos, "Drop the button inside a cell of this panel's table.")
             return
-        grid, plan = cp
-        if plan["kind"] == "noop":
+        table, plan = cp
+        if plan[0] == "noop":
             return
-        if plan["kind"] == "blocked":
-            QtWidgets.QToolTip.showText(gpos, f"Can't drop here: {plan['reason']}.")
-            return
-        w, panel, win = self._item, self._panel, self.win
-        before = cells.arrangement(grid)
-        after = plan["pos"]
-
-        def apply_after():
-            cells.apply_arrangement(grid, after)
-            cells.grow_to_fit(panel)
-
-        def apply_before():
-            cells.apply_arrangement(grid, before)
-
-        apply_after()
-        touched = getattr(win, "_cell_panels", None)
-        if touched is not None:
-            touched.add(panel.key)
-        if hasattr(win, "_record_op"):
-            label = w.text() if isinstance(w, QtWidgets.QAbstractButton) \
-                else (getattr(w, "field_id", None) or type(w).__name__)
-            r, c = after[w][:2]
-            win._record_op(f"Move {label!r} to cell ({r}, {c})",
-                           apply_before, apply_after)
+        before = table.state()
+        if plan[0] == "move":
+            table.set_position(w, *plan[1])
+            desc = f"Move {self._label(w)!r} to cell {plan[1][:2]}"
+        else:
+            other = plan[1]
+            pw, po = table.position(w), table.position(other)
+            table.set_position(w, *po)
+            table.set_position(other, *pw)
+            desc = f"Swap {self._label(w)!r} and {self._label(other)!r}"
+        panel.table_changed()
+        panel._record_table_op(desc, before)
 
     def _clear_feedback(self):
         if self._ghost is not None:
@@ -518,6 +595,7 @@ class EditModeGuard(QtCore.QObject):
         if self._hint_panel is not None:
             try:
                 self._hint_panel.set_drop_hint(None)
+                self._hint_panel.set_table_hints([])
             except RuntimeError:
                 pass
             self._hint_panel = None

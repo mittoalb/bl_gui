@@ -17,7 +17,7 @@ from .theme import _IMG, _PANEL_SS, _PANEL_SS_EDIT, _SS
 from . import widget_registry as _wreg
 from .inspector import PropertyInspector
 from .outliner import PanelOutliner
-from . import cell_layout as _cells
+from . import table_layout as _tables
 from .edit_drag import (EditModeGuard, mcs_in_order, mc_container,
                         layout_containing, slot_of, detach, insert_at)
 
@@ -237,8 +237,6 @@ class Win(QtWidgets.QMainWindow):
         # Panels whose motor list must be saved even when empty (a card
         # was moved out / deleted), so presets don't rebuild defaults.
         self._mc_touched: set = set()
-        # Panels whose buttons were placed on grid cells (saved as _cells).
-        self._cell_panels: set = set()
         self._edit_guard = EditModeGuard(self)
         # Shaker frequency follows the GUI exposure: freq = cycles / exposure.
         self._shaker_sync = dict(_SHAKER_SYNC_DEFAULT)
@@ -649,6 +647,16 @@ class Win(QtWidgets.QMainWindow):
 
         if isinstance(lay, QtWidgets.QFormLayout):
             lay.addRow(label, f)
+        elif isinstance(lay, _tables.TableLayout):
+            # Drawn table: label + field go side by side in the first free
+            # cell (a new bottom row if the table is full).
+            wrap = QtWidgets.QWidget()
+            hl = QtWidgets.QHBoxLayout(wrap); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(4)
+            if label:
+                hl.addWidget(QtWidgets.QLabel(label))
+            hl.addWidget(f, 1)
+            lay.addWidget(wrap)
+            panel.table_changed()
         elif isinstance(lay, QtWidgets.QGridLayout):
             row = lay.rowCount()
             lay.addWidget(QtWidgets.QLabel(label), row, 0)
@@ -736,15 +744,16 @@ class Win(QtWidgets.QMainWindow):
             for item in (taken.labelItem, taken.fieldItem):
                 if item is not None and item.widget() is not None:
                     doomed.append(item.widget())
-        elif isinstance(lay, QtWidgets.QGridLayout) and lay.indexOf(field) >= 0:
-            # A grid built by cell placement tags each field's label
-            # ("l:<field_id>"); fields may have been moved away from their
-            # label, so trust the tag over the position.
+        elif isinstance(lay, (QtWidgets.QGridLayout, _tables.TableLayout)) \
+                and lay.indexOf(field) >= 0:
+            # A drawn table tags each field's label ("l:<field_id>");
+            # fields may have been moved away from their label, so trust
+            # the tag over the position.
             tagged = [w for w in p.findChildren(QtWidgets.QLabel)
                       if w.property("_bl_cell_id") == f"l:{field_id}"]
             if tagged:
                 doomed.extend(tagged)
-            elif p.key not in self._cell_panels:
+            elif isinstance(lay, QtWidgets.QGridLayout):
                 row, col, _, _ = lay.getItemPosition(lay.indexOf(field))
                 label_item = lay.itemAtPosition(row, 0) if col > 0 else None
                 if label_item is not None and isinstance(label_item.widget(), QtWidgets.QLabel):
@@ -1798,10 +1807,9 @@ class Win(QtWidgets.QMainWindow):
             d = getattr(self, name, None)
             if d is not None and old_key in d:
                 d[new_key] = d.pop(old_key)
-        for touched in (self._mc_touched, self._cell_panels):
-            if old_key in touched:
-                touched.discard(old_key)
-                touched.add(new_key)
+        if old_key in self._mc_touched:
+            self._mc_touched.discard(old_key)
+            self._mc_touched.add(new_key)
         if getattr(self, "_selected_panel_key", None) == old_key:
             self._selected_panel_key = new_key
 
@@ -1850,10 +1858,9 @@ class Win(QtWidgets.QMainWindow):
         rows = self._custom_rows.get(panel_key)
         if rows:
             snap["custom_rows"] = json.loads(json.dumps(rows))
-        if panel_key in self._cell_panels:
-            c = _cells.cells_snapshot(p)
-            if c:
-                snap["cells"] = c
+        spec = _tables.table_spec(p)
+        if spec:
+            snap["table"] = spec
         return snap
 
     def _restore_panel(self, snapshot: dict):
@@ -1974,8 +1981,8 @@ class Win(QtWidgets.QMainWindow):
             if not hasattr(self, "_plugin_widgets"):
                 self._plugin_widgets = {}
             self._plugin_widgets[new_key] = plugin_kind
-        if snapshot.get("cells") and _cells.apply_cells(p, snapshot["cells"]):
-            self._cell_panels.add(new_key)
+        if snapshot.get("table"):
+            _tables.apply_spec(p, snapshot["table"])
         # Subscribe the restored panel's PVs — _start_monitors only ran
         # once at startup, so without this a pasted / undo-restored
         # panel would show no live values.
@@ -2032,7 +2039,6 @@ class Win(QtWidgets.QMainWindow):
             getattr(self, "_plugin_widgets", {}).pop(panel_key, None)
             getattr(self, "_deleted_buttons", {}).pop(panel_key, None)
             self._mc_touched.discard(panel_key)
-            self._cell_panels.discard(panel_key)
             # Drop any In/Out row-label references that live inside this panel;
             # otherwise the C++ QLabels get destroyed with the panel while
             # self._io_labels keeps dangling PyQt wrappers, and the next
@@ -2992,18 +2998,16 @@ class Win(QtWidgets.QMainWindow):
         # is equivalent to empty — pure noise reduction.
         if self._shaker_sync != _SHAKER_SYNC_DEFAULT:
             data["_shaker_sync"] = dict(self._shaker_sync)
-        # Grid-cell positions of buttons, for panels where the user placed
-        # them (see cell_layout).
-        data["_cells"] = {}
-        for k in sorted(self._cell_panels):
-            p = self._panels.get(k)
-            c = _cells.cells_snapshot(p) if p is not None else None
-            if c:
-                data["_cells"][k] = c
+        # User-drawn tables (lines + item cells), see table_layout.
+        data["_tables"] = {}
+        for k in sorted(self._panels):
+            spec = _tables.table_spec(self._panels[k])
+            if spec:
+                data["_tables"][k] = spec
         _EMPTY_SKIP = ("_styles", "_custom_rows", "_deleted_fields", "_io_labels",
                        "_buttons", "_mcs", "_tab_map", "_titles",
                        "_title_fonts", "_deleted_buttons",
-                       "_plugin_widgets", "_pv_fields", "_cells")
+                       "_plugin_widgets", "_pv_fields", "_tables")
         for k in _EMPTY_SKIP:
             v = data.get(k)
             if isinstance(v, (dict, list)) and not v:
@@ -3587,18 +3591,17 @@ class Win(QtWidgets.QMainWindow):
                         f.pv = saved.strip()
                     elif isinstance(saved, dict) and hasattr(f, "set_pvs_dict"):
                         f.set_pvs_dict(saved)
-            # Grid-cell button positions — last, once every row / button /
-            # custom row of the panel exists.
-            self._cell_panels = set()
-            for panel_key, cell_map in (data.get("_cells") or {}).items():
+            # User-drawn tables — last, once every row / button / custom
+            # row of the panel exists.
+            for panel_key, spec in (data.get("_tables") or {}).items():
                 p = self._panels.get(panel_key)
                 if p is None:
                     continue
                 try:
-                    if _cells.apply_cells(p, cell_map):
-                        self._cell_panels.add(panel_key)
+                    _tables.apply_spec(p, spec)
+                    p.table_changed()
                 except Exception as ex:  # noqa: BLE001
-                    print(f"[LOAD] cell layout for {panel_key!r} failed: {ex}")
+                    print(f"[LOAD] table for {panel_key!r} failed: {ex}")
             # Restore renamed In/Out panel header labels (all tabs at once).
             io_labels_saved = data.get("_io_labels", {})
             for fid, text in io_labels_saved.items():

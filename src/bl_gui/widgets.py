@@ -42,6 +42,68 @@ class _ButtonEditFilter(QtCore.QObject):
 
 # ── Panel ────────────────────────────────────────────────────────────────
 
+class _TableOverlay(QtWidgets.QWidget):
+    """Paints a table panel's lines, span handles and drop hints ABOVE
+    the panel's child widgets (a Panel.paintEvent would be hidden under
+    them). Transparent for the mouse."""
+    LINE = QtGui.QColor(243, 156, 18, 170)
+    ACTIVE = QtGui.QColor("#f1c40f")
+    HANDLE = 9
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(QtCore.Qt.WA_NoSystemBackground)
+        self.setStyleSheet("background: transparent;")
+        self._panel = panel
+
+    def paintEvent(self, e):
+        from .table_layout import table_of
+        from .cell_layout import is_movable
+        panel = self._panel
+        table = table_of(panel)
+        if table is None or not panel._edit:
+            return
+        p = QtGui.QPainter(self)
+        cr = table.content_rect()
+        active = getattr(panel, "_line_drag", None)
+        pen = QtGui.QPen(self.LINE, 1, QtCore.Qt.DashLine)
+        p.setPen(pen); p.setBrush(QtCore.Qt.NoBrush)
+        p.drawRect(cr.adjusted(0, 0, -1, -1))
+        for kind, edges in (("c", table._edges(True)[1:-1]),
+                            ("r", table._edges(False)[1:-1])):
+            for i, v in enumerate(edges):
+                hot = active is not None and active[0] == kind and active[1] == i
+                p.setPen(QtGui.QPen(self.ACTIVE if hot else self.LINE,
+                                    3 if hot else 1,
+                                    QtCore.Qt.SolidLine if hot else QtCore.Qt.DashLine))
+                if kind == "c":
+                    p.drawLine(v, cr.top(), v, cr.bottom())
+                else:
+                    p.drawLine(cr.left(), v, cr.right(), v)
+        # Span handles: bottom-right corner of every movable item's cells.
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor("#f39c12"))
+        for i in range(table.count()):
+            w = table.itemAt(i).widget()
+            if w is None or w.isHidden() or not is_movable(panel, w):
+                continue
+            r, c, rs, cs = table.getItemPosition(i)
+            cell = table.cell_rect(r, c, rs, cs)
+            h = self.HANDLE
+            p.drawPolygon(QtGui.QPolygon([
+                QtCore.QPoint(cell.right() - 1, cell.bottom() - h),
+                QtCore.QPoint(cell.right() - 1, cell.bottom() - 1),
+                QtCore.QPoint(cell.right() - h, cell.bottom() - 1)]))
+        for rect, colour in getattr(panel, "_table_hints", []) or []:
+            c = QtGui.QColor(colour)
+            p.setPen(QtGui.QPen(c, 3, QtCore.Qt.DashLine))
+            fill = QtGui.QColor(c); fill.setAlpha(45)
+            p.setBrush(fill)
+            p.drawRect(rect.adjusted(1, 1, -2, -2))
+        p.end()
+
+
 class Panel(QtWidgets.QFrame):
     HANDLE = 12
 
@@ -64,6 +126,9 @@ class Panel(QtWidgets.QFrame):
         self._mstart = None
         self._geo0 = None
         self._drop_hint = None
+        self._overlay = None          # _TableOverlay, created with a table
+        self._line_drag = None        # (kind, index, state_before) while dragging a line
+        self._table_hints = []        # [(QRect, colour)] drawn by the overlay
         self.custom_buttons: List["CfgButton"] = []
         self._btn_filter = _ButtonEditFilter(self)
         self._title = QtWidgets.QLabel(title, self)
@@ -105,7 +170,86 @@ class Panel(QtWidgets.QFrame):
                     child.installEventFilter(self._btn_filter)
                 else:
                     child.removeEventFilter(self._btn_filter)
+        self.table_changed()
         self.update()
+
+    # ── drawn table (table_layout) ──────────────────────────────────
+    def table_changed(self):
+        """Show / refresh the table overlay after the layout changed."""
+        from .table_layout import table_of
+        has = table_of(self) is not None
+        self.setMouseTracking(has and self._edit)   # line hover cursor
+        if has and self._overlay is None:
+            self._overlay = _TableOverlay(self)
+        if self._overlay is not None:
+            self._overlay.setGeometry(self.rect())
+            self._overlay.setVisible(has and self._edit)
+            self._overlay.raise_()
+            self._overlay.update()
+
+    def set_table_hints(self, hints):
+        self._table_hints = hints or []
+        if self._overlay is not None:
+            self._overlay.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._overlay is not None:
+            self._overlay.setGeometry(self.rect())
+
+    def _record_table_op(self, desc, before):
+        from .table_layout import table_of
+        table = table_of(self)
+        win = self.window()
+        if table is None or not hasattr(win, "_record_op"):
+            return
+        after = table.state()
+        win._record_op(desc, lambda: (table.restore(before), self.table_changed()),
+                       lambda: (table.restore(after), self.table_changed()))
+
+    def _table_add_line(self, kind, pos):
+        from .table_layout import table_of
+        table = table_of(self)
+        if table is None:
+            return
+        before = table.state()
+        if table.add_line(kind, table.frac_at(kind, pos)) is None:
+            QtWidgets.QToolTip.showText(self.mapToGlobal(pos), "Too close to another line.")
+            return
+        self.table_changed()
+        self._record_table_op("Add column line" if kind == "c" else "Add row line", before)
+
+    def _table_remove_line(self, kind, i, before=None):
+        from .table_layout import table_of
+        table = table_of(self)
+        if table is None:
+            return False
+        before = before or table.state()
+        if not table.remove_line(kind, i):
+            table.restore(before)
+            QtWidgets.QToolTip.showText(
+                QtGui.QCursor.pos(),
+                "Can't remove this line: two items would share a cell.\n"
+                "Move one of them first.")
+            self.table_changed()
+            return False
+        self.table_changed()
+        self._record_table_op("Remove table line", before)
+        return True
+
+    def _table_draw(self):
+        from .table_layout import draw_from_current
+        win = self.window()
+        draw_from_current(self)
+        if hasattr(win, "statusBar"):
+            win.statusBar().showMessage(
+                "Table: drag lines to move them (onto the border to delete); "
+                "right-click → Add Column/Row Line; drag a button into a cell; "
+                "drag its orange corner to span cells.", 8000)
+
+    def _table_remove(self):
+        from .table_layout import remove_table
+        remove_table(self)
 
     def contextMenuEvent(self, e):
         if not self._edit:
@@ -114,6 +258,23 @@ class Panel(QtWidgets.QFrame):
         menu.setStyleSheet("QMenu{background:#2d2d2d;color:#e0e0e0;} QMenu::item:selected{background:#1e5a8e;}")
         menu.addAction("Add Button...", self._add_button)
         menu.addAction("Add PV Row...", self._add_pv_row)
+        from .table_layout import table_of
+        table = table_of(self)
+        menu.addSeparator()
+        if table is None:
+            menu.addAction("Draw Table (place buttons in cells)", self._table_draw)
+        else:
+            pos = e.pos()
+            menu.addAction("Add Column Line Here",
+                           lambda p=pos: self._table_add_line("c", p))
+            menu.addAction("Add Row Line Here",
+                           lambda p=pos: self._table_add_line("r", p))
+            hit = table.line_at(pos)
+            if hit is not None:
+                menu.addAction("Remove This Line",
+                               lambda h=hit: self._table_remove_line(*h))
+            menu.addAction("Remove Table", self._table_remove)
+        menu.addSeparator()
         menu.addAction("Rename Panel...", self._rename_panel)
         menu.addAction("Panel Title Font...", self._change_title_font)
         menu.addAction("Duplicate Panel", self._duplicate_panel)
@@ -246,6 +407,15 @@ class Panel(QtWidgets.QFrame):
     def mousePressEvent(self, e):
         if not self._edit or e.button() != QtCore.Qt.LeftButton:
             return super().mousePressEvent(e)
+        from .table_layout import table_of
+        table = table_of(self)
+        hit = table.line_at(e.pos()) if table is not None else None
+        if hit is not None:
+            self._line_drag = (hit[0], hit[1], table.state())
+            self.setCursor(QtCore.Qt.SplitHCursor if hit[0] == "c"
+                           else QtCore.Qt.SplitVCursor)
+            self.table_changed()
+            return
         self._geo0 = self.geometry()
         # Snapshot for undo — mouseReleaseEvent compares against this
         # and, if changed, asks the Win to record a reversible op.
@@ -325,6 +495,19 @@ class Panel(QtWidgets.QFrame):
     def mouseMoveEvent(self, e):
         if not self._edit:
             return super().mouseMoveEvent(e)
+        from .table_layout import table_of
+        table = table_of(self)
+        if self._line_drag is not None and table is not None:
+            kind, i, _st = self._line_drag
+            table.move_line(kind, i, table.frac_at(kind, e.pos()))
+            self.table_changed()
+            return
+        if table is not None and not (self._drag or self._resize):
+            hit = table.line_at(e.pos())
+            if hit is not None:
+                self.setCursor(QtCore.Qt.SplitHCursor if hit[0] == "c"
+                               else QtCore.Qt.SplitVCursor)
+                return
         # Shift disables snapping — 1px precision for fine tweaks.
         no_snap = bool(e.modifiers() & QtCore.Qt.ShiftModifier)
         if self._drag and self._mstart:
@@ -356,6 +539,9 @@ class Panel(QtWidgets.QFrame):
     def mouseReleaseEvent(self, e):
         if not self._edit:
             return super().mouseReleaseEvent(e)
+        if self._line_drag is not None:
+            self._finish_line_drag(e.pos())
+            return
         was_drag_or_resize = self._drag or self._resize
         self._drag = self._resize = False
         self._mstart = None
@@ -385,6 +571,28 @@ class Panel(QtWidgets.QFrame):
                         lambda p=p, r=before_snap: p.setGeometry(r),
                         lambda p=p, r=after_snap: p.setGeometry(r))
             self._geo_before_drag = None
+
+    def _finish_line_drag(self, pos):
+        """Released a line: dropped on the table border or onto a
+        neighbouring line → delete it; otherwise keep the new position."""
+        from .table_layout import table_of, HIT
+        table = table_of(self)
+        kind, i, before = self._line_drag
+        self._line_drag = None
+        self.setCursor(QtCore.Qt.OpenHandCursor)
+        if table is None:
+            return
+        cr = table.content_rect()
+        v = pos.x() if kind == "c" else pos.y()
+        lo, hi = (cr.left(), cr.right()) if kind == "c" else (cr.top(), cr.bottom())
+        edges = table._edges(kind == "c")
+        neighbours = [edges[i], edges[i + 2]]     # previous / next boundary
+        if v <= lo + HIT or v >= hi - HIT or any(abs(v - n) <= HIT for n in neighbours):
+            self._table_remove_line(kind, i, before)
+            return
+        self.table_changed()
+        if table.state()[:2] != before[:2]:
+            self._record_table_op("Move table line", before)
 
     def set_drop_hint(self, hint):
         """Drag feedback from edit_drag: ("line", x1, y1, x2, y2),
