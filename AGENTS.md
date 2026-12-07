@@ -603,9 +603,11 @@ In edit mode:
 * Drag any button — a CfgButton, a plain button (QGMax, PyStream, …)
   or a PV row that contains buttons (In/Out, valve, toggle) — onto any
   grid cell of its own panel, including empty cells and one new row /
-  column past the edge (the panel grows to fit). The target cell is
-  outlined orange (red = blocked by a label / readback); dropping on a
-  movable item of the same size swaps them. Form / box panels turn into
+  column past the edge (the panel grows to fit). A free target cell is
+  outlined orange. Dropping onto another item inserts the button next to
+  the edge of that item the cursor is nearest (orange line): left /
+  right shifts the row along, top / bottom inserts a new row and moves
+  everything below down. Form / box panels turn into
   an equivalent grid on the first button drag (`cell_layout.py`), and
   positions are saved under `_cells` keyed by stable item ids.
 * Esc cancels a drag, every move is undoable, a short click selects,

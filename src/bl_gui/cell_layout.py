@@ -2,7 +2,10 @@
 
 Any top-level item of a panel that is, or contains, a button can be
 dropped on any cell of the panel's grid — including empty cells and one
-new row / column past the current edge. Panels whose layout is a form
+new row / column past the current edge. Dropping onto another item
+inserts the button there and shifts its neighbours aside (along the row
+or down a row, depending on which edge of that item the cursor is
+nearest). Panels whose layout is a form
 or box layout are converted to an equivalent QGridLayout the first time
 a button is dragged in them; untouched panels keep their original
 layout.
@@ -350,33 +353,150 @@ def position_of(grid, w):
     return tuple(grid.getItemPosition(i)) if i >= 0 else None
 
 
-def plan_move(panel, grid, w, r, c):
-    """What dropping `w` with its anchor at (r, c) would do:
-    ("noop",) | ("move",) | ("swap", other) | ("blocked", reason)."""
-    pos = position_of(grid, w)
-    if pos is None:
-        return ("blocked", "item is not in this panel's grid")
-    r0, c0, rs, cs = pos
-    if (r, c) == (r0, c0):
-        return ("noop",)
-    target = {(rr, cc) for rr in range(r, r + rs) for cc in range(c, c + cs)}
-    occ = []
-    for o, (orow, ocol, ors, ocs) in _grid_widgets(grid):
-        if o is w or not o.isVisibleTo(panel):
+# ── drop planning: move into a free cell, or insert and push ───────────
+#
+# A plan is a dict:
+#   {"kind": "noop"}
+#   {"kind": "move",   "pos": {...}}                     free cell
+#   {"kind": "insert", "pos": {...}, "line": (x1,y1,x2,y2)}
+#   {"kind": "blocked", "reason": str}
+# where "pos" is the complete new arrangement {key: (r, c, rs, cs)} —
+# key = the widget, or the QLayoutItem for spacers / nested layouts.
+
+def _key(it):
+    return it.widget() if it.widget() is not None else it
+
+
+def arrangement(grid):
+    """{key: (r, c, rs, cs)} for every item in the grid."""
+    return {_key(grid.itemAt(i)): tuple(grid.getItemPosition(i))
+            for i in range(grid.count())}
+
+
+def _cells_of(pos):
+    r, c, rs, cs = pos
+    return {(rr, cc) for rr in range(r, r + rs) for cc in range(c, c + cs)}
+
+
+def _solid(k):
+    """Items that take up space (spacers may overlap anything)."""
+    return isinstance(k, QtWidgets.QWidget) or (
+        isinstance(k, QtWidgets.QLayoutItem) and k.layout() is not None)
+
+
+def _occupant_at(pos, w, r, c):
+    for k, p in pos.items():
+        if k is w or not _solid(k):
             continue
-        cells = {(rr, cc) for rr in range(orow, orow + ors)
-                 for cc in range(ocol, ocol + ocs)}
-        if cells & target:
-            occ.append((o, (orow, ocol, ors, ocs)))
-    if not occ:
-        return ("move",)
-    if len(occ) == 1:
-        o, (orow, ocol, ors, ocs) = occ[0]
-        if is_movable(panel, o) and (orow, ocol) == (r, c) and (ors, ocs) == (rs, cs):
-            return ("swap", o)
-        if not is_movable(panel, o):
-            return ("blocked", "cell holds a label / readback that can't move")
-    return ("blocked", "target cells are occupied")
+        if (r, c) in _cells_of(p):
+            return k, p
+    return None
+
+
+def _push_right(pos, fixed):
+    """Shift items right until nothing overlaps; `fixed` never moves.
+    Each overlap pushes the later item just past the earlier one, and
+    the pushed item can push others in turn."""
+    queue = [fixed]
+    guard = 0
+    while queue and guard < 10000:
+        guard += 1
+        a = queue.pop(0)
+        ar, ac, ars, acs = pos[a]
+        a_cells = _cells_of(pos[a])
+        for b, bp in list(pos.items()):
+            if b is a or b is fixed or not _solid(b):
+                continue
+            if a_cells & _cells_of(bp):
+                br, bc, brs, bcs = bp
+                pos[b] = (br, ac + acs, brs, bcs)
+                queue.append(b)
+
+
+def plan_drop(panel, grid, w, gpos):
+    """How dropping `w` at global position `gpos` rearranges the grid.
+
+    Free target cells → plain move. Over another item the drop inserts
+    next to the edge the cursor is nearest: left / right → before /
+    after it in that row (items to the right are pushed along); top /
+    bottom → a new row above / below (everything underneath moves down,
+    so form rows keep label and field together).
+    """
+    pos = arrangement(grid)
+    if w not in pos:
+        return {"kind": "blocked", "reason": "item is not in this panel's grid"}
+    r0, c0, rs, cs = pos.pop(w)
+    r, c = cell_at(grid, gpos)
+    if (r, c) == (r0, c0):
+        return {"kind": "noop"}
+    target = _cells_of((r, c, rs, cs))
+    if not any(_solid(k) and target & _cells_of(p) for k, p in pos.items()):
+        pos[w] = (r, c, rs, cs)
+        return {"kind": "move", "pos": pos}
+    hit = _occupant_at(pos, w, r, c)
+    if hit is None:   # cursor cell free but the span collides: push right
+        pos[w] = (r, c, rs, cs)
+        _push_right(pos, w)
+        return {"kind": "insert", "pos": pos,
+                "line": _vline(panel, grid, r, c, rs, w)}
+    _o, (orow, ocol, ors, ocs) = hit
+    orect = cell_rect(panel, grid, orow, ocol, ors, ocs, w.size())
+    pp = panel.mapFromGlobal(gpos)
+    fy = (pp.y() - orect.top()) / max(1, orect.height())
+    fx = (pp.x() - orect.left()) / max(1, orect.width())
+    # Insert beside whichever edge of the hovered item the cursor is
+    # nearest (relative to its size): top / bottom → new row above /
+    # below, left / right → before / after it in the row.
+    side = min((fy, "top"), (1 - fy, "bottom"), (fx, "left"), (1 - fx, "right"))[1]
+    if side in ("top", "bottom"):
+        R = orow if side == "top" else orow + ors
+        for k, (kr, kc, krs, kcs) in list(pos.items()):
+            if kr >= R:
+                pos[k] = (kr + rs, kc, krs, kcs)
+            elif kr < R < kr + krs:
+                pos[k] = (kr, kc, krs + rs, kcs)   # spans across: stretch
+        pos[w] = (R, ocol, rs, cs)
+        return {"kind": "insert", "pos": pos,
+                "line": _hline(panel, grid, R, w)}
+    C = ocol if side == "left" else ocol + ocs
+    pos[w] = (orow, C, rs, cs)
+    _push_right(pos, w)
+    return {"kind": "insert", "pos": pos,
+            "line": _vline(panel, grid, orow, C, rs, w)}
+
+
+def _vline(panel, grid, r, c, rs, w):
+    rect = cell_rect(panel, grid, r, c, rs, 1, w.size())
+    x = rect.left() - max(1, grid.spacing() // 2)
+    return (x, rect.top(), x, rect.bottom())
+
+
+def _hline(panel, grid, R, w):
+    ncols = max(1, grid.columnCount())
+    rect = cell_rect(panel, grid, R, 0, 1, ncols, w.size())
+    y = rect.top() - max(1, grid.spacing() // 2)
+    return (rect.left(), y, rect.right(), y)
+
+
+def apply_arrangement(grid, pos):
+    """Re-place every grid item according to {key: (r, c, rs, cs)}."""
+    items = []
+    for i in range(grid.count()):
+        it = grid.itemAt(i)
+        k = _key(it)
+        if k in pos:
+            items.append((it, k, it.alignment()))
+    for it, k, _a in items:
+        if isinstance(k, QtWidgets.QWidget):
+            grid.removeWidget(k)
+        else:
+            grid.removeItem(it)
+    for it, k, align in items:
+        r, c, rs, cs = pos[k]
+        if isinstance(k, QtWidgets.QWidget):
+            grid.addWidget(k, r, c, rs, cs, align)
+        else:
+            grid.addItem(it, r, c, rs, cs, align)
 
 
 def set_position(grid, w, r, c, rs, cs):

@@ -10,8 +10,9 @@ the edit context menus keep working.
 
 Motor cards can be dropped into any panel and snap into its layout.
 Buttons — any top-level panel item that is or contains a button — are
-placed on a grid cell of their own panel (see cell_layout); a form / box
-panel becomes an equivalent grid the first time a button is dragged.
+placed on a grid cell of their own panel, shifting neighbours aside when
+dropped onto another item (see cell_layout); a form / box panel becomes
+an equivalent grid the first time a button is dragged.
 """
 from PyQt5 import QtCore, QtWidgets
 
@@ -405,8 +406,8 @@ class EditModeGuard(QtCore.QObject):
         return target, items, lay, _drop_index(target, lay, items, gpos)
 
     def _cell_plan(self, gpos):
-        """(grid, (row, col), plan) for a button drag, or None when the
-        cursor is outside the item's own panel."""
+        """(grid, plan) for a button drag, or None when the cursor is
+        outside the item's own panel (see cell_layout.plan_drop)."""
         panel = self._panel
         # The panel itself, plus one item-size beyond its right / bottom
         # edge so a new row / column can be targeted on a full panel
@@ -418,8 +419,7 @@ class EditModeGuard(QtCore.QObject):
         grid = panel.layout()
         if not isinstance(grid, QtWidgets.QGridLayout):
             return None
-        r, c = cells.cell_at(grid, gpos)
-        return grid, (r, c), cells.plan_move(self._panel, grid, self._item, r, c)
+        return grid, cells.plan_drop(panel, grid, self._item, gpos)
 
     def _track(self, gpos):
         if self._ghost is not None:
@@ -439,21 +439,22 @@ class EditModeGuard(QtCore.QObject):
     def _track_cell(self, gpos):
         panel = self._panel
         cp = self._cell_plan(gpos)
+        self._hint_panel = panel
         if cp is None:
             panel.set_drop_hint(None)
-            self._hint_panel = None
             return
-        grid, (r, c), plan = cp
-        pos = cells.position_of(grid, self._item)
-        if pos is None:
+        grid, plan = cp
+        kind = plan["kind"]
+        if kind == "insert":
+            # Orange line where the button goes; neighbours shift aside.
+            panel.set_drop_hint(("line",) + tuple(plan["line"]))
+        elif kind == "move":
+            r, c, rs, cs = plan["pos"][self._item]
+            rect = cells.cell_rect(panel, grid, r, c, rs, cs, self._item.size())
+            panel.set_drop_hint(("rect", rect.x(), rect.y(), rect.width(),
+                                 rect.height(), True))
+        else:
             panel.set_drop_hint(None)
-            return
-        _r0, _c0, rs, cs = pos
-        rect = cells.cell_rect(panel, grid, r, c, rs, cs, self._item.size())
-        ok = plan[0] in ("move", "swap", "noop")
-        panel.set_drop_hint(("rect", rect.x(), rect.y(), rect.width(),
-                             rect.height(), ok))
-        self._hint_panel = panel
 
     def _drop(self, gpos):
         if not isinstance(self._item, MC):
@@ -480,39 +481,33 @@ class EditModeGuard(QtCore.QObject):
             QtWidgets.QToolTip.showText(
                 gpos, "Buttons can only be placed inside their own panel.")
             return
-        grid, (r, c), plan = cp
-        if plan[0] == "noop":
+        grid, plan = cp
+        if plan["kind"] == "noop":
             return
-        if plan[0] == "blocked":
-            QtWidgets.QToolTip.showText(gpos, f"Can't drop here: {plan[1]}.")
+        if plan["kind"] == "blocked":
+            QtWidgets.QToolTip.showText(gpos, f"Can't drop here: {plan['reason']}.")
             return
         w, panel, win = self._item, self._panel, self.win
-        old = cells.position_of(grid, w)
-        _r0, _c0, rs, cs = old
-        new = (r, c, rs, cs)
-        other = plan[1] if plan[0] == "swap" else None
-        other_old = cells.position_of(grid, other) if other is not None else None
+        before = cells.arrangement(grid)
+        after = plan["pos"]
 
-        def apply_new():
-            if other is not None:
-                cells.set_position(grid, other, *old)
-            cells.set_position(grid, w, *new)
+        def apply_after():
+            cells.apply_arrangement(grid, after)
+            cells.grow_to_fit(panel)
 
-        def apply_old():
-            cells.set_position(grid, w, *old)
-            if other is not None:
-                cells.set_position(grid, other, *other_old)
+        def apply_before():
+            cells.apply_arrangement(grid, before)
 
-        apply_new()
-        cells.grow_to_fit(panel)
+        apply_after()
         touched = getattr(win, "_cell_panels", None)
         if touched is not None:
             touched.add(panel.key)
         if hasattr(win, "_record_op"):
             label = w.text() if isinstance(w, QtWidgets.QAbstractButton) \
                 else (getattr(w, "field_id", None) or type(w).__name__)
+            r, c = after[w][:2]
             win._record_op(f"Move {label!r} to cell ({r}, {c})",
-                           apply_old, apply_new)
+                           apply_before, apply_after)
 
     def _clear_feedback(self):
         if self._ghost is not None:
