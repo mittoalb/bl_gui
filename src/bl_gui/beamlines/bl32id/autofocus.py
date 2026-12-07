@@ -68,6 +68,39 @@ def _wait_dmov(motor_pv, timeout=30.0, poll=0.1):
 def _grab_image(image_pv, timeout=5.0):
     """Pull one frame from an AreaDetector PVA image PV. Returns a 2-D
     numpy array (grayscale) or None on failure."""
+    frame = _grab_frame(image_pv, timeout)
+    return None if frame is None else frame[0]
+
+
+def _grab_fresh_image(image_pv, timeout=5.0, poll=0.05):
+    """Return a frame exposed entirely after this call started.
+
+    ``Channel.get()`` hands back the last *published* frame, which may
+    have been exposed while the motor was still moving. Wait until the
+    NTNDArray uniqueId has advanced by 2 (the next frame may already
+    have been mid-exposure). Falls back to the latest frame if the PV
+    carries no uniqueId."""
+    first = _grab_frame(image_pv, timeout)
+    if first is None:
+        return None
+    img, uid0 = first
+    if uid0 is None:
+        return img
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        time.sleep(poll)
+        fr = _grab_frame(image_pv, timeout)
+        if fr is None:
+            return None
+        img, uid = fr
+        if uid is not None and uid >= uid0 + 2:
+            return img
+    print(f"[AF] no fresh frame from {image_pv} within {timeout:g}s")
+    return None
+
+
+def _grab_frame(image_pv, timeout=5.0):
+    """(image, uniqueId-or-None), or None on failure."""
     try:
         from pvaccess import Channel
         ch = Channel(image_pv)
@@ -96,7 +129,12 @@ def _grab_image(image_pv, timeout=5.0):
         if arr is None:
             print(f"[AF] unknown value dtype in image: {list(val.keys())}")
             return None
-        return arr.reshape((ny, nx))
+        uid = d.get("uniqueId")
+        try:
+            uid = int(uid) if uid is not None else None
+        except (TypeError, ValueError):
+            uid = None
+        return arr.reshape((ny, nx)), uid
     except Exception as e:
         print(f"[AF] image parse failed: {e}")
         return None
@@ -148,6 +186,7 @@ def run(motor_pv: str,
     _caput(acquire_pv, 1)
 
     results: List[Tuple[float, float]] = []
+    completed = False
     try:
         for p in positions:
             _caput(motor_pv, float(p))
@@ -155,19 +194,24 @@ def run(motor_pv: str,
                 print(f"[AF] motor didn't settle at {p:.4f}; aborting")
                 break
             time.sleep(settle_s)
-            img = _grab_image(image_pv, timeout=timeout_s)
+            img = _grab_fresh_image(image_pv, timeout=timeout_s)
             if img is None:
                 print(f"[AF] no image at {p:.4f}; skipping")
                 continue
             s = _sharpness(img)
             results.append((float(p), s))
             print(f"[AF] pos={p:.5f} mm   sharpness={s:.2f}")
+        completed = True
     finally:
-        if not results:
-            # Leave motor where we found it if the sweep aborted early.
+        # Interrupted (Ctrl+C / exception) or nothing measured: put the
+        # motor back where we found it. No `return` in here, so an
+        # exception still propagates to the caller.
+        if not completed or not results:
+            print(f"[AF] restoring {motor_pv} to {center:.5f}")
             _caput(motor_pv, float(center))
             _wait_dmov(motor_pv, timeout=timeout_s)
-            return None
+    if not results:
+        return None
 
     best_pos, best_s = max(results, key=lambda t: t[1])
     print(f"[AF] best pos={best_pos:.5f} mm  sharpness={best_s:.2f}")

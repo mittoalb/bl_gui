@@ -18,7 +18,7 @@ can be reassigned at runtime and saved with the layout.
 import subprocess
 
 from PyQt5 import QtCore, QtWidgets
-from .pv import caput_bg
+from .pv import caput_bg, caput_pulse_bg
 
 
 # ── Setpoint field styles ───────────────────────────────────────────────
@@ -174,6 +174,8 @@ class PVField(QtWidgets.QWidget):
     def _on_sp_return(self):
         if self.pv:
             val = self._inner.text()
+            if self.kind == 'sp' and not val.strip():
+                return
             print(f"[SP] {self.field_id}: caput {self.pv} {val!r}")
             caput_bg(self.pv, val, as_string=(self.kind == 'wf'))
             self.committed.emit(val)
@@ -392,6 +394,9 @@ class ValveField(QtWidgets.QWidget):
        PVs at once. Persisted via the same `_pv_fields` save/load path.
     """
 
+    # Result of the off-thread resync caget, delivered on the GUI thread.
+    _resync_result = QtCore.pyqtSignal(str)
+
     def __init__(self, status_pv, on_pv, off_pv, field_id,
                  label_text="", on_text="On", off_text="Off",
                  status_on_text=None, status_off_text=None,
@@ -427,6 +432,7 @@ class ValveField(QtWidgets.QWidget):
         # Run/Stop pair where we want to see at a glance which state is
         # current without a separate label.
         self._highlight_buttons = bool(highlight_buttons)
+        self._resync_result.connect(self.update_value)
 
         if vertical:
             # Column layout: name on top, status below, Open/Close buttons
@@ -506,8 +512,7 @@ class ValveField(QtWidgets.QWidget):
         if pv:
             if self._pulse:
                 print(f"[VALVE] {self.field_id}: fire -> {pv}={value}  (pulse {value},0)")
-                caput_bg(pv, value)
-                QtCore.QTimer.singleShot(300, lambda p=pv: caput_bg(p, 0))
+                caput_pulse_bg(pv, value)
             else:
                 print(f"[VALVE] {self.field_id}: fire -> {pv}={value}")
                 caput_bg(pv, value)
@@ -539,21 +544,32 @@ class ValveField(QtWidgets.QWidget):
     def _resync_status(self):
         """Force-read the status PV via caget. Fallback for when the CA
         monitor doesn't deliver an event after a caput."""
-        if not self.status_pv:
+        pv = self.status_pv
+        if not pv:
             return
-        try:
-            r = subprocess.run(["caget", "-t", self.status_pv],
-                               capture_output=True, timeout=2.0, text=True)
-        except Exception as e:
-            print(f"[VALVE] {self.field_id}: resync caget failed: {e}")
-            return
-        if r.returncode != 0:
-            print(f"[VALVE] {self.field_id}: resync caget rc={r.returncode} "
-                  f"stderr={r.stderr.strip()!r}")
-            return
-        v = r.stdout.strip()
-        if v:
-            self.update_value(v)
+        import threading
+        fid = self.field_id
+        sig = self._resync_result
+
+        def _do():
+            # Off the GUI thread: caget can take its full 2 s timeout.
+            try:
+                r = subprocess.run(["caget", "-t", pv],
+                                   capture_output=True, timeout=2.0, text=True)
+            except Exception as e:
+                print(f"[VALVE] {fid}: resync caget failed: {e}")
+                return
+            if r.returncode != 0:
+                print(f"[VALVE] {fid}: resync caget rc={r.returncode} "
+                      f"stderr={r.stderr.strip()!r}")
+                return
+            v = r.stdout.strip()
+            if v:
+                try:
+                    sig.emit(v)   # queued to the GUI thread
+                except RuntimeError:
+                    pass          # widget deleted meanwhile
+        threading.Thread(target=_do, daemon=True).start()
 
     # ── PV interface used by the window ──────────────────────────────
     def monitored_pvs(self):
@@ -811,9 +827,10 @@ class ToggleField(QtWidgets.QWidget):
 
     def _fire(self, pv, val):
         print(f"[TOGGLE] {self.field_id}: caput {pv} {val}")
-        caput_bg(pv, val)
         if self._pulse:
-            QtCore.QTimer.singleShot(300, lambda p=pv: caput_bg(p, 0))
+            caput_pulse_bg(pv, val)
+        else:
+            caput_bg(pv, val)
 
     # ── PV interface ─────────────────────────────────────────────────
     def monitored_pvs(self):

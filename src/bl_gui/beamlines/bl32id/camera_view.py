@@ -38,15 +38,17 @@ def _load_json(path: str) -> dict:
 def _save_json(path: str, obj: dict) -> None:
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as fh:
+        # Create the temp file 0600 from the start (the old write-then-
+        # chmod left the password world-readable in between, or for good
+        # if chmod failed), then rename atomically over the target.
+        mode = 0o600 if path == _CRED_STORE else 0o644
+        tmp = f"{path}.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "w") as fh:
             json.dump(obj, fh, indent=2)
-        # Tighten permissions on the credential file so at least
-        # random other users on the box can't grep the password.
         if path == _CRED_STORE:
-            try:
-                os.chmod(path, 0o600)
-            except Exception:
-                pass
+            os.chmod(tmp, 0o600)   # in case the file pre-existed wider
+        os.replace(tmp, path)
     except Exception:
         pass
 

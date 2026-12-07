@@ -101,7 +101,21 @@ def load_config():
     try:
         with open(_CALIB_FILE) as f:
             raw = json.load(f)
-    except Exception:
+    except FileNotFoundError:
+        raw = {}
+    except Exception as e:
+        # Unreadable but present: keep a copy before returning defaults,
+        # or the dialog's auto-save on close would overwrite the user's
+        # calibration table with an empty one.
+        import time as _time
+        backup = f"{_CALIB_FILE}.corrupt-{_time.strftime('%Y%m%d-%H%M%S')}"
+        try:
+            os.replace(_CALIB_FILE, backup)
+            print(f"[CALIB] {_CALIB_FILE} unreadable ({e}); moved to {backup}")
+        except OSError as e2:
+            print(f"[CALIB] {_CALIB_FILE} unreadable ({e}); backup failed: {e2}")
+        raw = {}
+    if not isinstance(raw, dict):
         raw = {}
     cfg = _migrate(raw)
     cfg.setdefault("pvs", dict(DEFAULT_PVS))
@@ -113,8 +127,13 @@ def load_config():
 
 def save_config(cfg):
     os.makedirs(os.path.dirname(_CALIB_FILE), exist_ok=True)
-    with open(_CALIB_FILE, "w") as f:
+    # temp + fsync + rename: a crash mid-write must not truncate the
+    # calibration table (same pattern as the layout save).
+    tmp = f"{_CALIB_FILE}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
         json.dump(cfg, f, indent=2)
+        f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, _CALIB_FILE)
 
 
 def included_motors(cfg=None):

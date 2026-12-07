@@ -1,7 +1,7 @@
 """Motor card widget (MC), motor groups, and small layout helpers."""
 from PyQt5 import QtCore, QtWidgets
 
-from .pv import caput_bg
+from .pv import caput_bg, caput_set_position_bg
 
 
 _font_scale = 1.0
@@ -118,8 +118,19 @@ class MC(QtWidgets.QFrame):
         self.lim = QtWidgets.QFrame(); self.lim.setFixedHeight(3); self.lim.setStyleSheet("background:#404040;"); L.addWidget(self.lim)
         self._apply_fonts()
 
+    @staticmethod
+    def _num(text):
+        """Parsed float text, or None for empty / non-numeric input (caput
+        of "" or "abc" to a motor field only produces an IOC error)."""
+        try:
+            return float(text.strip())
+        except (ValueError, AttributeError):
+            return None
+
     def _on_val_return(self):
-        caput_bg(f"{self.pv}.VAL", self.val.text())
+        if not self.pv or self._num(self.val.text()) is None:
+            return
+        caput_bg(f"{self.pv}.VAL", self.val.text().strip())
         # The value has been committed to the IOC; drop the dirty flag
         # so the field returns to its normal colour.
         self._val_dirty = False
@@ -136,7 +147,9 @@ class MC(QtWidgets.QFrame):
         # Push the new step to the IOC. Do NOT touch the layout file — any
         # layout save must be triggered explicitly by the user so we don't
         # stomp on hand-edited bl32id.json.
-        caput_bg(f"{self.pv}.TWV", self.twv.text())
+        if not self.pv or self._num(self.twv.text()) is None:
+            return
+        caput_bg(f"{self.pv}.TWV", self.twv.text().strip())
         self._twv_dirty = False
         self._apply_fonts()
 
@@ -152,11 +165,12 @@ class MC(QtWidgets.QFrame):
         new_val, ok = QtWidgets.QInputDialog.getDouble(
             self, f"SET — {self._label}", "New position:",
             current, -1e9, 1e9, 6)
-        if not ok:
+        if not ok or not self.pv:
             return
-        caput_bg(f"{self.pv}.SET", 1)
-        QtCore.QTimer.singleShot(200, lambda p=self.pv, v=new_val: caput_bg(f"{p}.VAL", v))
-        QtCore.QTimer.singleShot(700, lambda p=self.pv: caput_bg(f"{p}.SET", 0))
+        # One ordered sequence: three timer-spaced caput_bg calls could
+        # run out of order on the pool, and .VAL before .SET=1 MOVES the
+        # motor instead of redefining its position.
+        caput_set_position_bg(self.pv, new_val)
         print(f"[SET] {self.pv} -> {new_val}")
 
     def _toggle_enable(self):
@@ -223,6 +237,8 @@ class MC(QtWidgets.QFrame):
         self._apply_fonts()
 
     def get_pvs(self):
+        if not self.pv:
+            return []
         base = [f"{self.pv}.{f}" for f in ("RBV","DMOV","MOVN","DESC","EGU","HLS","LLS","LVIO","TWV")]
         base.append(f"{self.pv}_able")
         return base

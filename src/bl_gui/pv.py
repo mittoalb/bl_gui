@@ -1,6 +1,7 @@
 """PV layer: real-time monitors over pvaccess CA plus a background caput pool."""
 import subprocess
 import threading
+import time
 from typing import Dict
 from concurrent.futures import ThreadPoolExecutor
 from PyQt5 import QtCore
@@ -133,6 +134,23 @@ class PVEngine(QtCore.QObject):
 _pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="ca")
 
 
+def _caput_sync(pv, val, t=5.0, as_string=False):
+    """Bounded subprocess caput. Returns True on success; logs failures."""
+    cmd = ["caput", "-S", pv, str(val)] if as_string else ["caput", pv, str(val)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=t, text=True)
+        if r.returncode != 0:
+            print(f"[CAPUT] {pv}={val} rc={r.returncode} "
+                  f"stderr={r.stderr.strip()!r}")
+            return False
+        return True
+    except subprocess.TimeoutExpired:
+        print(f"[CAPUT] {pv}={val} TIMEOUT after {t}s")
+    except Exception as e:
+        print(f"[CAPUT] {pv}={val} EXC {type(e).__name__}: {e}")
+    return False
+
+
 def caput_bg(pv, val, t=5.0, as_string=False):
     # Bounded subprocess caput as the primary path. pvaccess.Channel.put()
     # has no timeout and was observed to wedge on flaky PLC/valve IOCs,
@@ -140,16 +158,42 @@ def caput_bg(pv, val, t=5.0, as_string=False):
     # costs ~200 ms but is hard-bounded by the timeout and can never hang.
     # as_string=True adds `-S` so a char waveform receives the whole text
     # instead of caput trying to parse it as a number.
-    cmd = ["caput", "-S", pv, str(val)] if as_string else ["caput", pv, str(val)]
+    if not pv:
+        return
+    _pool.submit(_caput_sync, pv, val, t, as_string)
+
+
+def caput_pulse_bg(pv, val, reset=0, hold_s=0.3, t=5.0):
+    """Write ``val`` then ``reset`` to ``pv``, in order, on one worker.
+    Two independent caput_bg calls could run out of order on the pool
+    (the 0 landing before the 1), leaving an edge-triggered PLC bit
+    latched high so the next click is refused."""
+    if not pv:
+        return
+
+    def _do():
+        _caput_sync(pv, val, t)
+        time.sleep(hold_s)
+        _caput_sync(pv, reset, t)
+    _pool.submit(_do)
+
+
+def caput_set_position_bg(motor_pv, new_val, t=5.0):
+    """Redefine a motor position: .SET=1, .VAL=new, .SET=0 — strictly in
+    order. If .SET=1 doesn't succeed the .VAL write is skipped, since
+    writing .VAL in Use mode would MOVE the motor. .SET=0 is always
+    attempted so the record is never left in Set mode."""
+    if not motor_pv:
+        return
 
     def _do():
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=t, text=True)
-            if r.returncode != 0:
-                print(f"[CAPUT] {pv}={val} rc={r.returncode} "
-                      f"stderr={r.stderr.strip()!r}")
-        except subprocess.TimeoutExpired:
-            print(f"[CAPUT] {pv}={val} TIMEOUT after {t}s")
-        except Exception as e:
-            print(f"[CAPUT] {pv}={val} EXC {type(e).__name__}: {e}")
+            if not _caput_sync(f"{motor_pv}.SET", 1, t):
+                print(f"[SET] {motor_pv}: .SET=1 failed — NOT writing .VAL")
+                return
+            time.sleep(0.1)
+            _caput_sync(f"{motor_pv}.VAL", new_val, t)
+            time.sleep(0.1)
+        finally:
+            _caput_sync(f"{motor_pv}.SET", 0, t)
     _pool.submit(_do)

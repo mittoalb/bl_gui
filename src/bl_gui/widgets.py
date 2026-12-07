@@ -441,17 +441,28 @@ class CfgButton(QtWidgets.QPushButton):
             return
         if not self.action:
             return
-        if self.action_type == "shell":
-            subprocess.Popen(self.action, shell=True, start_new_session=True)
-        elif self.action_type == "caput":
-            parts = self.action.split(None, 1)
-            if len(parts) == 2:
-                caput_bg(parts[0], parts[1])
-        elif self.action_type == "url":
-            import webbrowser
-            webbrowser.open(self.action)
-        elif self.action_type == "script":
-            subprocess.Popen([sys.executable, self.action], start_new_session=True)
+        # An exception escaping a Qt slot aborts the whole GUI under PyQt5
+        # (e.g. a launcher whose binary isn't installed at this beamline).
+        try:
+            if self.action_type == "shell":
+                subprocess.Popen(self.action, shell=True, start_new_session=True)
+            elif self.action_type == "caput":
+                parts = self.action.split(None, 1)
+                if len(parts) == 2:
+                    caput_bg(parts[0], parts[1])
+                else:
+                    print(f"[BTN] {self.text()!r}: caput action needs 'PV value', "
+                          f"got {self.action!r}")
+            elif self.action_type == "url":
+                import webbrowser
+                webbrowser.open(self.action)
+            elif self.action_type == "script":
+                subprocess.Popen([sys.executable, self.action], start_new_session=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[BTN] {self.text()!r} ({self.action_type}) failed: {e}")
+            win = self.window()
+            if hasattr(win, "statusBar"):
+                win.statusBar().showMessage(f"{self.text()}: {e}", 6000)
 
     def contextMenuEvent(self, e):
         if not self._edit_mode:
