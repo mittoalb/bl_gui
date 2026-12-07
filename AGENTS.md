@@ -769,6 +769,16 @@ declares `PyQt5 >= 5.15` and `pvapy` (which installs `pvaccess`).
   `bl_gui <bl>.json edit` to lay it out and save. New layouts should
   set `"_no_defaults": true` at top level so no TXM-flavoured
   defaults get built and destroyed on load.
+* **Declarative panels** (no Python): a panel whose name has no preset
+  is built from the layout alone — motor cards from `_mcs`, PV rows from
+  `_custom_rows` (kinds `sp`, `wf`, `rb`, `cmb`, `led`, `btn`,
+  `btn_pair`, `valve`, `toggle`; `opts` carries e.g. `fmt`, `choices`,
+  `invert` for an LED lit at zero, and the ValveField / ToggleField
+  options such as `invert_status`, `pulse`, `status_on_text`), buttons
+  from `_buttons`. `"_panel_layout": {key: "form" | "vbox" | "hbox" |
+  "grid"}` picks the panel's layout. `layouts/fact.json` (FACT, 19-BM,
+  translated from `mct_main.adl`) is built this way end to end. Avoid
+  panel names that match a preset (`Energy`, `Camera`, `Shutters`, …).
 * **New PV-bound widget kind** → add to `pv_field.PVField._build_inner`,
   give it a stable id, register a `monitored_pvs()` and
   `update_value()` if it should react to a PV.

@@ -80,9 +80,12 @@ class PVField(QtWidgets.QWidget):
                  choices=None, button_text=None, button_value=None,
                  placeholder=None, fmt=None,
                  on_pv=None, off_pv=None, on_value=1, off_value=1,
-                 parent=None):
+                 invert=False, parent=None):
         super().__init__(parent)
         self.kind = kind
+        # 'led' only: light when the PV reads zero (e.g. alarm severity,
+        # where 0 means OK).
+        self._invert = bool(invert)
         self.pv = (pv or "").strip()
         self.field_id = field_id            # stable key for save/load
         self._choices = list(choices or [])
@@ -276,6 +279,8 @@ class PVField(QtWidgets.QWidget):
                 on = float(v) != 0.0
             except (ValueError, TypeError):
                 on = v in ("on", "open", "true", "high", "yes", "1")
+            if self._invert:
+                on = not on
             colour = "#2ecc71" if on else "#555"
             self._inner.setStyleSheet(f"color:{colour};font-weight:bold;font-size:14pt;background:transparent;")
 
@@ -402,7 +407,8 @@ class ValveField(QtWidgets.QWidget):
                  status_on_text=None, status_off_text=None,
                  on_value=1, off_value=1,
                  pulse=True, btn_width=38, invert_status=False,
-                 vertical=False, highlight_buttons=False, parent=None):
+                 vertical=False, highlight_buttons=False, show_name=True,
+                 parent=None):
         super().__init__(parent)
         self.field_id = field_id
         self.status_pv = (status_pv or "").strip()
@@ -443,6 +449,7 @@ class ValveField(QtWidgets.QWidget):
             self.name_lbl = QtWidgets.QLabel(self.label_text)
             self.name_lbl.setAlignment(QtCore.Qt.AlignCenter)
             self.name_lbl.setStyleSheet("font-weight:bold;font-size:10pt;color:#73dfff;padding:2px;")
+            self.name_lbl.setVisible(bool(self.label_text))   # no empty bar
             L.addWidget(self.name_lbl)
 
             self.status_lbl = QtWidgets.QLabel("---")
@@ -481,7 +488,9 @@ class ValveField(QtWidgets.QWidget):
 
         # Own label on the left — editable through the 'Edit Valve PVs...' dialog
         self.name_lbl = QtWidgets.QLabel(self.label_text)
-        self.name_lbl.setMinimumWidth(70)
+        # A form / grid row already shows the name in its label column.
+        self.name_lbl.setVisible(bool(show_name))
+        self.name_lbl.setMinimumWidth(70 if show_name else 0)
         self.name_lbl.setSizePolicy(QtWidgets.QSizePolicy.MinimumExpanding,
                                     QtWidgets.QSizePolicy.Preferred)
         L.addWidget(self.name_lbl)

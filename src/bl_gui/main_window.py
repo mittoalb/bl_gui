@@ -648,13 +648,28 @@ class Win(QtWidgets.QMainWindow):
         saved_opts = dict(cfg.get("opts", {}) or {})
         opts = dict(saved_opts)
 
-        # Build the widget
+        # Build the widget. Valve / toggle rows take the same options their
+        # classes do (status inversion, texts, values, pulse, ...) from
+        # "opts"; unknown keys are ignored.
+        def _pick(allowed):
+            return {k: v for k, v in opts.items() if k in allowed}
         if kind == "valve":
+            # In a form / grid the row label already names the valve.
+            in_columns = isinstance(panel.layout(), (QtWidgets.QFormLayout,
+                                                     QtWidgets.QGridLayout))
             f = ValveField(status_pv=pv, on_pv=on_pv, off_pv=off_pv,
-                           field_id=field_id, label_text=label, parent=panel)
+                           field_id=field_id, label_text=label, parent=panel,
+                           show_name=not (in_columns and not opts.get("vertical")),
+                           **_pick(("on_text", "off_text", "status_on_text",
+                                    "status_off_text", "on_value", "off_value",
+                                    "pulse", "btn_width", "invert_status",
+                                    "vertical", "highlight_buttons")))
         elif kind == "toggle":
             f = ToggleField(status_pv=pv, open_pv=on_pv, close_pv=off_pv,
-                            field_id=field_id, label_text=label, parent=panel)
+                            field_id=field_id, label_text=label, parent=panel,
+                            **_pick(("open_text", "close_text", "open_value",
+                                     "close_value", "pulse", "invert_status",
+                                     "state_label")))
         elif kind == "btn_pair":
             f = PVField("btn_pair", "", field_id,
                         on_pv=on_pv, off_pv=off_pv,
@@ -3314,8 +3329,21 @@ class Win(QtWidgets.QMainWindow):
                 new_p = Panel(base + " (copy)" if is_copy else base, k, canvas)
                 # Use the saved MC list to decide layout orientation + contents
                 mc_list = mcs_saved.get(k, [])
-                lay = QtWidgets.QHBoxLayout(new_p) if mc_list else QtWidgets.QVBoxLayout(new_p)
-                if mc_list and not is_copy:
+                # A layout may name the layout of a panel that has no preset:
+                # "_panel_layout": {key: "form" | "vbox" | "hbox" | "grid"}.
+                want = (data.get("_panel_layout") or {}).get(k)
+                if want == "form":
+                    lay = QtWidgets.QFormLayout(new_p)
+                elif want == "grid":
+                    lay = QtWidgets.QGridLayout(new_p)
+                elif want == "hbox" or (want is None and mc_list):
+                    lay = QtWidgets.QHBoxLayout(new_p)
+                else:
+                    lay = QtWidgets.QVBoxLayout(new_p)
+                if want in ("form", "grid"):
+                    lay.setContentsMargins(6, 22, 6, 6)
+                    lay.setSpacing(4)
+                elif mc_list and not is_copy:
                     lay.setContentsMargins(4, 20, 4, 4)   # former motor-group look
                 else:
                     lay.setContentsMargins(6, 22, 6, 6)
@@ -3327,7 +3355,7 @@ class Win(QtWidgets.QMainWindow):
                     if saved_twv: mc.twv.setText(saved_twv)
                     lay.addWidget(mc)
                     self.mcs.append(mc)
-                if is_copy or not mc_list:
+                if isinstance(lay, QtWidgets.QBoxLayout) and (is_copy or not mc_list):
                     lay.addStretch()
                 if self.isVisible():
                     new_p.show()  # runtime — safe to show now
@@ -3604,6 +3632,17 @@ class Win(QtWidgets.QMainWindow):
                         self._add_custom_pv_row(p, row_cfg, record=True)
                     except Exception as ex:
                         print(f"[LOAD] skipping bad custom row on {panel_key}: {ex}")
+            # Panels laid out by "_panel_layout" as a form: saved buttons were
+            # added before the custom rows; put them back below the rows.
+            for panel_key, want in (data.get("_panel_layout") or {}).items():
+                p = self._panels.get(panel_key)
+                lay = p.layout() if p is not None else None
+                if want != "form" or not isinstance(lay, QtWidgets.QFormLayout):
+                    continue
+                for btn in list(p.custom_buttons):
+                    if lay.indexOf(btn) >= 0:
+                        lay.takeRow(btn)
+                        lay.addRow(btn)
             # PV-field assignments (Energy, Valves, etc.) — override defaults
             # per field_id. Accept both the simple string form (plain PVField)
             # and the dict form (ValveField).

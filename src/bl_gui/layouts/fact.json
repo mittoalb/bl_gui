@@ -1,0 +1,1234 @@
+{
+  "_no_defaults": true,
+  "_tabs": [
+    "FACT"
+  ],
+  "_tab_sizes": {
+    "FACT": [
+      1392,
+      1190
+    ]
+  },
+  "_tab_label_fs": 10,
+  "_font_scale": 100,
+  "_panels": {
+    "FE Shutter::FACT": [
+      0,
+      0,
+      230,
+      130
+    ],
+    "BLEPS::FACT": [
+      0,
+      134,
+      230,
+      140
+    ],
+    "Machine::FACT": [
+      236,
+      0,
+      500,
+      274
+    ],
+    "Operations::FACT": [
+      742,
+      0,
+      644,
+      274
+    ],
+    "Camera Select::FACT": [
+      0,
+      280,
+      660,
+      62
+    ],
+    "ORCA::FACT": [
+      0,
+      348,
+      384,
+      294
+    ],
+    "ORCA Optics::FACT": [
+      390,
+      348,
+      274,
+      294
+    ],
+    "Vieworks::FACT": [
+      0,
+      648,
+      384,
+      294
+    ],
+    "Vieworks Optics::FACT": [
+      390,
+      648,
+      274,
+      294
+    ],
+    "Optics Info::FACT": [
+      670,
+      280,
+      500,
+      236
+    ],
+    "User Info::FACT": [
+      670,
+      522,
+      500,
+      420
+    ],
+    "Beamline Controls::FACT": [
+      1176,
+      280,
+      210,
+      662
+    ],
+    "Sample Stage::FACT": [
+      0,
+      948,
+      652,
+      222
+    ],
+    "Optics Motors::FACT": [
+      658,
+      948,
+      334,
+      222
+    ],
+    "WB Slits H::FACT": [
+      998,
+      948,
+      192,
+      222
+    ],
+    "WB Slits V::FACT": [
+      1194,
+      948,
+      192,
+      222
+    ]
+  },
+  "_titles": {
+    "Operations::FACT": "Messages from Operations",
+    "ORCA::FACT": "ORCA (19bmOrca:cam1:)",
+    "ORCA Optics::FACT": "ORCA optics",
+    "Vieworks::FACT": "Vieworks (19bmVieworks:cam1:)",
+    "Vieworks Optics::FACT": "Vieworks optics",
+    "Optics Info::FACT": "Optics (19bm:TomoScan:)",
+    "User Info::FACT": "User info (19bm:TomoScan:)",
+    "WB Slits H::FACT": "WB slits H",
+    "WB Slits V::FACT": "WB slits V"
+  },
+  "_mcs": {
+    "ORCA Optics::FACT": [
+      {
+        "label": "HM focus",
+        "pv": "19bmSoft:m17",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "HM rotation",
+        "pv": "19bmSoft:m18",
+        "custom": false,
+        "twv": ""
+      }
+    ],
+    "Vieworks Optics::FACT": [
+      {
+        "label": "LM focus",
+        "pv": "19bmSoft:m19",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "LM rotation",
+        "pv": "19bmSoft:m20",
+        "custom": false,
+        "twv": ""
+      }
+    ],
+    "Sample Stage::FACT": [
+      {
+        "label": "Hexapod X",
+        "pv": "19bmHXP:m1",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Hexapod Y",
+        "pv": "19bmHXP:m2",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Hex base Y",
+        "pv": "19bmSoft:m23",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Rotation",
+        "pv": "19bmSoft:aero:m1",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Sample X",
+        "pv": "19bmSoft:m21",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Sample Z",
+        "pv": "19bmSoft:m22",
+        "custom": false,
+        "twv": ""
+      }
+    ],
+    "Optics Motors::FACT": [
+      {
+        "label": "Optics X",
+        "pv": "19bmSoft:m24",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Optics Y",
+        "pv": "19bmSoft:m11",
+        "custom": false,
+        "twv": ""
+      },
+      {
+        "label": "Optics Z",
+        "pv": "19bmSoft:aero:m2",
+        "custom": false,
+        "twv": ""
+      }
+    ]
+  },
+  "_buttons": {
+    "BLEPS::FACT": [
+      {
+        "label": "BLEPS status\u2026",
+        "type": "shell",
+        "action": "medm -x -macro 'P=19bm:' /home/beams/FACTUSER/bin/adl/bleps_status.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      }
+    ],
+    "ORCA::FACT": [
+      {
+        "label": "Status\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'AD=19bmOrca:,AD_CAM=cam1:,AD_HDF=HDF1:,TS=19bm:,TS_R=TomoScan:,TS_BEAMLINE=tomoScan_19BM,TSS=19bm:,TSS_R=TomoScanStream:' detector_status.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Detector\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmOrca:, R=cam1:' ADHamamatsuDCAM.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "ImageJ",
+        "type": "shell",
+        "action": "bash /home/beams/FACTUSER/bin/imagej.sh &",
+        "bg": "#27ae60",
+        "fg": "#ffffff",
+        "font_size": 10
+      }
+    ],
+    "Vieworks::FACT": [
+      {
+        "label": "Status\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'AD=19bmVieworks:,AD_CAM=cam1:,AD_HDF=HDF1:,TS=19bm:,TS_R=TomoScan:,TS_BEAMLINE=tomoScan_19BM,TSS=19bm:,TSS_R=TomoScanStream:' detector_status.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Detector\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmVieworks:, R=cam1:, C=ViewWorks_VP61MX' ADEuresys.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "ImageJ",
+        "type": "shell",
+        "action": "bash /home/beams/FACTUSER/bin/imagej.sh &",
+        "bg": "#27ae60",
+        "fg": "#ffffff",
+        "font_size": 10
+      }
+    ],
+    "User Info::FACT": [
+      {
+        "label": "Update (DMagic)",
+        "type": "shell",
+        "action": "bash /home/beams/FACTUSER/bin/dmagic.sh &",
+        "bg": "#27ae60",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Help\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x /home/beams/FACTUSER/bin/adl/DTaggingUpdate.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      }
+    ],
+    "Beamline Controls::FACT": [
+      {
+        "label": "WB Slits\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P1=19bmSoft:' WhiteBeamSlits.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Slit motors\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P1=19bmSoft:, M20=m3, M21=m1, M22=m4, M23=m2' SlitMotors.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Filters\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmSoft:' 19bm_filters.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Hexapod motors\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P3=19bmHXP:' HexapodMotors.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "Hexapod enable\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmHXP:' hexapodEnable.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "softGlue menu\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmmz01:, H=SG:' softGlueZynqMenu.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "softGlue gate/delay\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmmz01:, H=SG:, N=1' softGlueZynq_GateDly.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "softGlue all\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bmmz01:, H=SG:' softGlueZynqAll.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "TomoScan\u2026",
+        "type": "shell",
+        "action": "EPICS_DISPLAY_PATH=/home/beams/FACTUSER/bin/adl:/home/beams/FACTUSER/epics/synApps/support/tomoscan/tomoScanApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADEuresys/EuresysApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADGenICam/GenICamApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADHamamatsuDCAM/hamamatsuApp/op/adl:/APSshare/epics/synApps_6_3/support/areaDetector-R3-14/ADCore/ADApp/op/adl:/APSshare/epics/synApps_6_3/support/motor-R7-3-1/motorApp/op/adl:/APSshare/epics/synApps_6_3/support/softGlueZynq-R2-0-5/softGlueApp/op/adl:/net/s19dserv/xorApps/epics/synApps_6_3/ioc/19bmHXP/19bmHXPApp/op/adl medm -x -macro 'P=19bm:, R=TomoScan:, BEAMLINE=tomoScan_19BM' tomoScan.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "IOCs\u2026",
+        "type": "shell",
+        "action": "medm -x /home/beams/FACTUSER/bin/adl/iocs_start.adl &",
+        "bg": "#1e5a8e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "WebCam 1",
+        "type": "shell",
+        "action": "firefox http://10.54.129.31 &",
+        "bg": "#34495e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "WebCam 2",
+        "type": "shell",
+        "action": "firefox http://10.54.129.32 &",
+        "bg": "#34495e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "WebCam 3",
+        "type": "shell",
+        "action": "firefox http://10.54.129.33 &",
+        "bg": "#34495e",
+        "fg": "#ffffff",
+        "font_size": 10
+      },
+      {
+        "label": "ALL STOP",
+        "type": "caput",
+        "action": "19bmSoft:allstop.VAL 1",
+        "bg": "#c0392b",
+        "fg": "#ffffff",
+        "font_size": 16
+      }
+    ]
+  },
+  "_custom_rows": {
+    "FE Shutter::FACT": [
+      {
+        "kind": "valve",
+        "label": "",
+        "field_id": "fes",
+        "pv": "S19BM-PSS:FES:BeamBlockingM",
+        "on_pv": "S19BM-PSS:FES:OpenEPICSC",
+        "off_pv": "S19BM-PSS:FES:CloseEPICSC",
+        "opts": {
+          "invert_status": true,
+          "pulse": false,
+          "status_on_text": "OPEN",
+          "status_off_text": "CLOSED",
+          "on_text": "Open",
+          "off_text": "Close",
+          "vertical": true
+        }
+      },
+      {
+        "kind": "led",
+        "label": "Permit",
+        "field_id": "fes_permit",
+        "pv": "S19BM-PSS:FES:PermitM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "BLEPS::FACT": [
+      {
+        "kind": "led",
+        "label": "Gate valve 1 open",
+        "field_id": "gv1",
+        "pv": "19bm:BLEPS:GV1_OPENED_LS",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "led",
+        "label": "Water flow 1 OK",
+        "field_id": "flow1",
+        "pv": "19bm:BLEPS:FLOW1_CURRENT.SEVR",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "invert": true
+        }
+      },
+      {
+        "kind": "led",
+        "label": "Water flow 2 OK",
+        "field_id": "flow2",
+        "pv": "19bm:BLEPS:FLOW2_CURRENT.SEVR",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "invert": true
+        }
+      },
+      {
+        "kind": "led",
+        "label": "Water flow 3 OK",
+        "field_id": "flow3",
+        "pv": "19bm:BLEPS:FLOW3_CURRENT.SEVR",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "invert": true
+        }
+      }
+    ],
+    "Machine::FACT": [
+      {
+        "kind": "rb",
+        "label": "Current (mA)",
+        "field_id": "ring_current",
+        "pv": "S-DCCT:CurrentM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".2f"
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Lifetime (min)",
+        "field_id": "ring_lifetime",
+        "pv": "S-DCCT:LifetimeM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".1f"
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Injection status",
+        "field_id": "inj_status",
+        "pv": "S-INJ:InjectionOperationM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Swapout every (s)",
+        "field_id": "inj_period",
+        "pv": "S-INJ:InjectionPeriodRequestC",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Swapout in (s)",
+        "field_id": "inj_counter",
+        "pv": "S-INJ:InjectionPeriodCounterM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Machine status",
+        "field_id": "desired_mode",
+        "pv": "S:DesiredMode",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Operating mode",
+        "field_id": "actual_mode",
+        "pv": "S:ActualMode",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Shutter status",
+        "field_id": "fe_permit",
+        "pv": "RF-ACIS:FePermit:Sect1To35IdM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "RF BPM V angle (\u00b5rad)",
+        "field_id": "bpm_vangle",
+        "pv": "S19:BM:SrcPt:VAngleM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".2f"
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "XBPM1 V position (\u00b5m)",
+        "field_id": "xbpm1_y",
+        "pv": "S19BMFE-XBPM:P1:y",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".2f"
+        }
+      },
+      {
+        "kind": "led",
+        "label": "Injection",
+        "field_id": "inj_occurred",
+        "pv": "S-INJ:InjectionOccurredM",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "Operations::FACT": [
+      {
+        "kind": "rb",
+        "label": "Operators",
+        "field_id": "ops_msg1",
+        "pv": "OPS:message1",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Floor coordinator",
+        "field_id": "ops_msg2",
+        "pv": "OPS:message2",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Fill pattern",
+        "field_id": "ops_msg3",
+        "pv": "OPS:message3",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Dump/trip reason",
+        "field_id": "ops_msg5",
+        "pv": "OPS:message5",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Trip reason (cont.)",
+        "field_id": "ops_msg16",
+        "pv": "OPS:message16",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Problem info",
+        "field_id": "ops_msg4",
+        "pv": "OPS:message4",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Problem info (cont.)",
+        "field_id": "ops_msg14",
+        "pv": "OPS:message14",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Next fill info",
+        "field_id": "ops_msg6",
+        "pv": "OPS:message6",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "Camera Select::FACT": [
+      {
+        "kind": "cmb",
+        "label": "Camera",
+        "field_id": "cam_select",
+        "pv": "19bm:TomoScan:CameraSelect",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "choices": [
+            "ORCA",
+            "Vieworks"
+          ]
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "In use",
+        "field_id": "cam_selected",
+        "pv": "19bm:TomoScan:CameraSelected",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Optics X",
+        "field_id": "optics_x_rbv",
+        "pv": "19bmSoft:m24.RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "ORCA pos",
+        "field_id": "cam_pos0",
+        "pv": "19bm:TomoScan:CameraPos0",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Vieworks pos",
+        "field_id": "cam_pos1",
+        "pv": "19bm:TomoScan:CameraPos1",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "ORCA::FACT": [
+      {
+        "kind": "rb",
+        "label": "Temperature",
+        "field_id": "ORCA_temp",
+        "pv": "19bmOrca:cam1:TemperatureActual",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".1f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Exposure (s)",
+        "field_id": "ORCA_exp",
+        "pv": "19bmOrca:cam1:AcquireTime",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Exposure RBV (s)",
+        "field_id": "ORCA_exp_rbv",
+        "pv": "19bmOrca:cam1:AcquireTime_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "valve",
+        "label": "Acquire",
+        "field_id": "ORCA_acquire",
+        "pv": "19bmOrca:cam1:Acquire",
+        "on_pv": "19bmOrca:cam1:Acquire",
+        "off_pv": "19bmOrca:cam1:Acquire",
+        "opts": {
+          "on_value": 1,
+          "off_value": 0,
+          "pulse": false,
+          "status_on_text": "Collecting",
+          "status_off_text": "Done",
+          "on_text": "Start",
+          "off_text": "Stop",
+          "btn_width": 52
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Images",
+        "field_id": "ORCA_nimg",
+        "pv": "19bmOrca:cam1:NumImagesCounter_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Size X",
+        "field_id": "ORCA_sizex",
+        "pv": "19bmOrca:cam1:SizeX_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Size Y",
+        "field_id": "ORCA_sizey",
+        "pv": "19bmOrca:cam1:SizeY_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "Vieworks::FACT": [
+      {
+        "kind": "rb",
+        "label": "Temperature",
+        "field_id": "Vieworks_temp",
+        "pv": "19bmVieworks:cam1:TemperatureActual",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".1f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Exposure (s)",
+        "field_id": "Vieworks_exp",
+        "pv": "19bmVieworks:cam1:AcquireTime",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Exposure RBV (s)",
+        "field_id": "Vieworks_exp_rbv",
+        "pv": "19bmVieworks:cam1:AcquireTime_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "valve",
+        "label": "Acquire",
+        "field_id": "Vieworks_acquire",
+        "pv": "19bmVieworks:cam1:Acquire",
+        "on_pv": "19bmVieworks:cam1:Acquire",
+        "off_pv": "19bmVieworks:cam1:Acquire",
+        "opts": {
+          "on_value": 1,
+          "off_value": 0,
+          "pulse": false,
+          "status_on_text": "Collecting",
+          "status_off_text": "Done",
+          "on_text": "Start",
+          "off_text": "Stop",
+          "btn_width": 52
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Images",
+        "field_id": "Vieworks_nimg",
+        "pv": "19bmVieworks:cam1:NumImagesCounter_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Size X",
+        "field_id": "Vieworks_sizex",
+        "pv": "19bmVieworks:cam1:SizeX_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Size Y",
+        "field_id": "Vieworks_sizey",
+        "pv": "19bmVieworks:cam1:SizeY_RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "Optics Info::FACT": [
+      {
+        "kind": "sp",
+        "label": "Scintillator type",
+        "field_id": "scint_type",
+        "pv": "19bm:TomoScan:ScintillatorType",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Thickness (\u00b5m)",
+        "field_id": "scint_thick",
+        "pv": "19bm:TomoScan:ScintillatorThickness",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Image pixel (\u00b5m)",
+        "field_id": "img_pixel",
+        "pv": "19bm:TomoScan:ImagePixelSize",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Detector pixel (\u00b5m)",
+        "field_id": "det_pixel",
+        "pv": "19bm:TomoScan:DetectorPixelSize",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Lens mag. (x)",
+        "field_id": "lens_mag",
+        "pv": "19bm:TomoScan:CameraObjective",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Tube length (mm)",
+        "field_id": "tube_len",
+        "pv": "19bm:TomoScan:CameraTubeLength",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "rb",
+        "label": "Sample-detector (mm)",
+        "field_id": "sample_det",
+        "pv": "19bmSoft:aero:m2.RBV",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      }
+    ],
+    "User Info::FACT": [
+      {
+        "kind": "sp",
+        "label": "User last name",
+        "field_id": "user_last",
+        "pv": "19bm:TomoScan:UserLastName",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "wf",
+        "label": "Institution",
+        "field_id": "user_inst",
+        "pv": "19bm:TomoScan:UserInstitution",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "ANL badge #",
+        "field_id": "user_badge",
+        "pv": "19bm:TomoScan:UserBadge",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "User e-mail",
+        "field_id": "user_email",
+        "pv": "19bm:TomoScan:UserEmail",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "APS proposal #",
+        "field_id": "prop_num",
+        "pv": "19bm:TomoScan:ProposalNumber",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "wf",
+        "label": "APS proposal title",
+        "field_id": "prop_title",
+        "pv": "19bm:TomoScan:ProposalTitle",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "APS ESAF #",
+        "field_id": "esaf",
+        "pv": "19bm:TomoScan:ESAFNumber",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "User info update",
+        "field_id": "user_update",
+        "pv": "19bm:TomoScan:UserInfoUpdate",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      }
+    ],
+    "Beamline Controls::FACT": [
+      {
+        "kind": "rb",
+        "label": "TomoScan uses",
+        "field_id": "ts_camera",
+        "pv": "19bm:TomoScan:CameraPVPrefix",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "led",
+        "label": "Moving",
+        "field_id": "all_moving",
+        "pv": "19bmSoft:alldone",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "invert": true
+        }
+      }
+    ],
+    "WB Slits H::FACT": [
+      {
+        "kind": "rb",
+        "label": "Size",
+        "field_id": "wbH_size_rbv",
+        "pv": "19bmSoft:Slit1Ht2.C",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Set",
+        "field_id": "wbH_size",
+        "pv": "19bmSoft:Slit1Hsize.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Step",
+        "field_id": "wbH_size_step",
+        "pv": "19bmSoft:Slit1Hsize_tweakVal.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "btn_pair",
+        "label": "Tweak",
+        "field_id": "wbH_size_tw",
+        "pv": "",
+        "on_pv": "19bmSoft:Slit1Hsize_tweak.A",
+        "off_pv": "19bmSoft:Slit1Hsize_tweak.B",
+        "opts": {
+          "button_text": "\u2212/+"
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Center",
+        "field_id": "wbH_center_rbv",
+        "pv": "19bmSoft:Slit1Ht2.D",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Set",
+        "field_id": "wbH_center",
+        "pv": "19bmSoft:Slit1Hcenter.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Step",
+        "field_id": "wbH_center_step",
+        "pv": "19bmSoft:Slit1Hcenter_tweakVal.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "btn_pair",
+        "label": "Tweak",
+        "field_id": "wbH_center_tw",
+        "pv": "",
+        "on_pv": "19bmSoft:Slit1Hcenter_tweak.A",
+        "off_pv": "19bmSoft:Slit1Hcenter_tweak.B",
+        "opts": {
+          "button_text": "\u2212/+"
+        }
+      }
+    ],
+    "WB Slits V::FACT": [
+      {
+        "kind": "rb",
+        "label": "Size",
+        "field_id": "wbV_size_rbv",
+        "pv": "19bmSoft:Slit1Vt2.C",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Set",
+        "field_id": "wbV_size",
+        "pv": "19bmSoft:Slit1Vsize.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Step",
+        "field_id": "wbV_size_step",
+        "pv": "19bmSoft:Slit1Vsize_tweakVal.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "btn_pair",
+        "label": "Tweak",
+        "field_id": "wbV_size_tw",
+        "pv": "",
+        "on_pv": "19bmSoft:Slit1Vsize_tweak.A",
+        "off_pv": "19bmSoft:Slit1Vsize_tweak.B",
+        "opts": {
+          "button_text": "\u2212/+"
+        }
+      },
+      {
+        "kind": "rb",
+        "label": "Center",
+        "field_id": "wbV_center_rbv",
+        "pv": "19bmSoft:Slit1Vt2.D",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {
+          "fmt": ".3f"
+        }
+      },
+      {
+        "kind": "sp",
+        "label": "Set",
+        "field_id": "wbV_center",
+        "pv": "19bmSoft:Slit1Vcenter.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "sp",
+        "label": "Step",
+        "field_id": "wbV_center_step",
+        "pv": "19bmSoft:Slit1Vcenter_tweakVal.VAL",
+        "on_pv": "",
+        "off_pv": "",
+        "opts": {}
+      },
+      {
+        "kind": "btn_pair",
+        "label": "Tweak",
+        "field_id": "wbV_center_tw",
+        "pv": "",
+        "on_pv": "19bmSoft:Slit1Vcenter_tweak.A",
+        "off_pv": "19bmSoft:Slit1Vcenter_tweak.B",
+        "opts": {
+          "button_text": "\u2212/+"
+        }
+      }
+    ]
+  },
+  "_panel_layout": {
+    "FE Shutter::FACT": "vbox",
+    "BLEPS::FACT": "form",
+    "Machine::FACT": "form",
+    "Operations::FACT": "form",
+    "Camera Select::FACT": "hbox",
+    "ORCA::FACT": "form",
+    "ORCA Optics::FACT": "hbox",
+    "Vieworks::FACT": "form",
+    "Vieworks Optics::FACT": "hbox",
+    "Optics Info::FACT": "form",
+    "User Info::FACT": "form",
+    "Beamline Controls::FACT": "vbox",
+    "Sample Stage::FACT": "hbox",
+    "Optics Motors::FACT": "hbox",
+    "WB Slits H::FACT": "form",
+    "WB Slits V::FACT": "form"
+  },
+  "_panel_grid_cols": {},
+  "_title_fonts": {
+    "FE Shutter::FACT": 10,
+    "BLEPS::FACT": 10,
+    "Machine::FACT": 10,
+    "Operations::FACT": 10,
+    "Camera Select::FACT": 10,
+    "ORCA::FACT": 10,
+    "ORCA Optics::FACT": 10,
+    "Vieworks::FACT": 10,
+    "Vieworks Optics::FACT": 10,
+    "Optics Info::FACT": 10,
+    "User Info::FACT": 10,
+    "Beamline Controls::FACT": 10,
+    "Sample Stage::FACT": 10,
+    "Optics Motors::FACT": 10,
+    "WB Slits H::FACT": 10,
+    "WB Slits V::FACT": 10
+  }
+}
